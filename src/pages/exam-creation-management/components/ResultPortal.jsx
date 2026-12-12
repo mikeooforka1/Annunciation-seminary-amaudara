@@ -38,6 +38,8 @@ function getRemark(grade) {
 const ResultPortal = () => {
     const location = useLocation();
     const [teacherData, setTeacherData] = useState(null);
+    const [currentAcademicYear, setCurrentAcademicYear] = useState('');
+    const [academicYearLoading, setAcademicYearLoading] = useState(true);
 
     // The supplied login implementation authenticates with a server-managed
     // cookie. Always include that cookie; do not treat the one-time login
@@ -57,6 +59,41 @@ const ResultPortal = () => {
     const [successMsg, setSuccessMsg] = useState('');
     const [errorMsg, setErrorMsg] = useState('');
     const [teacherResults, setTeacherResults] = useState([]);
+
+    // Load the authoritative academic year configured by the school admin.
+    // The teacher page never chooses a year from the browser clock or a constant.
+    useEffect(() => {
+      let active = true;
+      if (!API_BASE_URL) {
+        setAcademicYearLoading(false);
+        setErrorMsg('API base URL is missing. Configure REACT_APP_API_BASE_URL or REACT_APP_API_URL.');
+        return () => { active = false; };
+      }
+      apiFetch(`${API_BASE_URL}/api/results/academic-year/current`, { cache: 'no-store' })
+        .then(async response => {
+          if (!response.ok) {
+            const body = await response.json().catch(() => ({}));
+            throw new Error(body.error || `Unable to load current academic year (${response.status}).`);
+          }
+          return response.json();
+        })
+        .then(payload => {
+          if (!active) return;
+          const year = String(payload?.academicYear || '').trim();
+          setCurrentAcademicYear(year);
+          if (!year) setErrorMsg('The school current academic year has not been configured. Ask the administrator to set it before entering or pushing results.');
+        })
+        .catch(error => {
+          if (active) {
+            setCurrentAcademicYear('');
+            setErrorMsg(error.message || 'Unable to load the school current academic year.');
+          }
+        })
+        .finally(() => {
+          if (active) setAcademicYearLoading(false);
+        });
+      return () => { active = false; };
+    }, []);
     const [isLoadingStudents, setIsLoadingStudents] = useState(false);
     const [isLoadingResults, setIsLoadingResults] = useState(false);
     const [manualOverall, setManualOverall] = useState({});
@@ -118,7 +155,7 @@ const ResultPortal = () => {
     ...overall[studentId],
     headTeacherRemark: "Average performance needs more improvement",
     teacherComment: "Good performance push harder",
-    academicYear: "2025/2026",
+    academicYear: currentAcademicYear,
     nextTerm: "25/09/2026",
     average: manualAverage !== undefined && manualAverage !== null && manualAverage !== ''
       ? manualAverage
@@ -150,8 +187,8 @@ const ResultPortal = () => {
     // Add this useEffect to always sync subjects from backend for the class/term
    // ...existing code...
 useEffect(() => {
-  if (teacherData?.className && selectedTerm) {
-    apiFetch(`${API_BASE_URL}/api/results/class/${encodeURIComponent(teacherData.className)}/${encodeURIComponent(selectedTerm)}`)
+  if (teacherData?.className && selectedTerm && currentAcademicYear) {
+    apiFetch(`${API_BASE_URL}/api/results/class/${encodeURIComponent(teacherData.className)}/${encodeURIComponent(selectedTerm)}?academicYear=${encodeURIComponent(currentAcademicYear)}`)
       .then(res => res.json())
       .then(data => {
         // Only include subjects that are not deleted
@@ -175,7 +212,7 @@ useEffect(() => {
         });
       });
   }
-}, [teacherData, selectedTerm]);
+}, [teacherData, selectedTerm, currentAcademicYear]);
 // ...existing code...
 
     // Fetch and map student results when a student is selected
@@ -184,6 +221,7 @@ useEffect(() => {
         selectedStudent &&
         teacherData?.className &&
         selectedTerm &&
+        currentAcademicYear &&
         isValidObjectId(selectedStudent._id)
       ) {
         if (!API_BASE_URL) {
@@ -191,7 +229,7 @@ useEffect(() => {
           return;
         }
         apiFetch(
-          `${API_BASE_URL}/api/results/student/${encodeURIComponent(selectedStudent._id)}/all?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}`,
+          `${API_BASE_URL}/api/results/student/${encodeURIComponent(selectedStudent._id)}/all?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}&academicYear=${encodeURIComponent(currentAcademicYear)}`,
           { credentials: 'include' }
         )
           .then(async res => {
@@ -351,7 +389,7 @@ useEffect(() => {
             console.error('[ERROR] Error fetching backend data for student:', err);
           });
       }
-    }, [selectedStudent, teacherData, selectedTerm, API_BASE_URL]);
+    }, [selectedStudent, teacherData, selectedTerm, currentAcademicYear, API_BASE_URL]);
 
     // 4. Save result data for selected student to localStorage (including subjects)
     useEffect(() => {
@@ -493,7 +531,7 @@ useEffect(() => {
                 setIsLoadingResults(false);
                 return;
             }
-            apiFetch(`${API_BASE_URL}/api/results/class/${encodeURIComponent(teacherData.className)}/${encodeURIComponent(selectedTerm)}`, {
+            apiFetch(`${API_BASE_URL}/api/results/class/${encodeURIComponent(teacherData.className)}/${encodeURIComponent(selectedTerm)}?academicYear=${encodeURIComponent(currentAcademicYear)}`, {
                 credentials: 'include'
             })
                 .then(async res => {
@@ -691,7 +729,7 @@ useEffect(() => {
           for (const student of students) {
             try {
               const res = await apiFetch(
-                `${API_BASE_URL}/api/results/student/${student._id}/pushed?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}`
+                `${API_BASE_URL}/api/results/student/${student._id}/pushed?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}&academicYear=${encodeURIComponent(currentAcademicYear)}`
               );
               const pushedResults = await res.json();
               pushedStatus[student._id] = Array.isArray(pushedResults) && pushedResults.length > 0;
@@ -980,6 +1018,12 @@ const handleRemoveSubject = async (subject) => {
 
 // Push individual student result
 const handlePushIndividualResult = async (studentId) => {
+  if (academicYearLoading || !currentAcademicYear) {
+    setErrorMsg(academicYearLoading
+      ? 'Please wait while the school academic year is loaded.'
+      : 'The school current academic year is not configured. Ask the administrator to set it before pushing results.');
+    return;
+  }
   if (resultsPushed[studentId]) return; // Prevent double push
   setIsSubmitting(true);
   setSuccessMsg('');
@@ -1000,7 +1044,7 @@ const handlePushIndividualResult = async (studentId) => {
     for (const subject of subjects) {
       const score = results?.[studentId]?.[subject];
       if (score !== undefined && score !== '') {
-        await apiFetch(`${API_BASE_URL}/api/results/set`, {
+        const subjectPushResponse = await apiFetch(`${API_BASE_URL}/api/results/set`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1008,16 +1052,18 @@ const handlePushIndividualResult = async (studentId) => {
             teacherId: teacherData._id,
             className: teacherData.className,
             term: selectedTerm,
+            academicYear: currentAcademicYear,
             subject,
             score: Number(score) || 0,
             isPush: true // Always true for push
           })
         });
+        if (!subjectPushResponse.ok) throw new Error('Subject push failed.');
       }
 
       const caScore = caScores?.[studentId]?.[subject];
       if (caScore !== undefined && caScore !== '') {
-        await apiFetch(`${API_BASE_URL}/api/results/set`, {
+        const caPushResponse = await apiFetch(`${API_BASE_URL}/api/results/set`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1025,11 +1071,13 @@ const handlePushIndividualResult = async (studentId) => {
             teacherId: teacherData._id,
             className: teacherData.className,
             term: selectedTerm,
+            academicYear: currentAcademicYear,
             subject: `${subject} C/A`,
             score: Number(caScore) || 0,
             isPush: true // Always true for push
           })
         });
+        if (!caPushResponse.ok) throw new Error('C/A push failed.');
       }
     }
     const overallScore = overall?.[studentId]?.overallScore;
@@ -1043,6 +1091,7 @@ const handlePushIndividualResult = async (studentId) => {
           teacherId: teacherData._id,
           className: teacherData.className,
           term: selectedTerm,
+          academicYear: currentAcademicYear,
           subject: 'Overall',
           score: Number(overallScore) || 0,
           remarks: `Position: ${position || ''}`,
@@ -1069,7 +1118,7 @@ const handlePushIndividualResult = async (studentId) => {
       // Clear dirty flag
       setDirtyStudents(prev => ({ ...prev, [studentId]: false }));
       setIsLoadingResults(true); // Show spinner while fetching
-      apiFetch(`${API_BASE_URL}/api/results/class/${encodeURIComponent(teacherData.className)}/${encodeURIComponent(selectedTerm)}`, {
+      apiFetch(`${API_BASE_URL}/api/results/class/${encodeURIComponent(teacherData.className)}/${encodeURIComponent(selectedTerm)}?academicYear=${encodeURIComponent(currentAcademicYear)}`, {
         credentials: 'include'
       })
         .then(res => res.json())
@@ -1079,7 +1128,7 @@ const handlePushIndividualResult = async (studentId) => {
         .finally(() => setIsLoadingResults(false));
 
             // --- Re-fetch pushed status for the student (only confirm, never undo) ---
-      apiFetch(`${API_BASE_URL}/api/results/student/${studentId}/pushed?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}`, {
+      apiFetch(`${API_BASE_URL}/api/results/student/${studentId}/pushed?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}&academicYear=${encodeURIComponent(currentAcademicYear)}`, {
         credentials: 'include'
       })
         .then(res => res.json())
@@ -1104,6 +1153,12 @@ const handlePushIndividualResult = async (studentId) => {
   setPendingPushStudentId(null);
 };
 const handleGeneralPush = async () => {
+  if (academicYearLoading || !currentAcademicYear) {
+    setErrorMsg(academicYearLoading
+      ? 'Please wait while the school academic year is loaded.'
+      : 'The school current academic year is not configured. Ask the administrator to set it before pushing results.');
+    return;
+  }
   setIsGeneralPushing(true);
   setSuccessMsg('');
   setErrorMsg('');
@@ -1163,7 +1218,7 @@ useEffect(() => {
 
     // Autosave result data for selected student to backend (debounced)
     useEffect(() => {
-      if (selectedStudent && !resultsPushed[selectedStudent._id]) {
+      if (selectedStudent && currentAcademicYear && !academicYearLoading && !resultsPushed[selectedStudent._id]) {
         const timeout = setTimeout(() => {
           const payload = {
             studentId: selectedStudent._id,
@@ -1174,6 +1229,7 @@ useEffect(() => {
             caScores: caScores[selectedStudent._id] || {},
             ...results[selectedStudent._id],
             ...overall[selectedStudent._id],
+            academicYear: currentAcademicYear,
           };
           // Only autosave if there is some data to save
           if (
@@ -1191,7 +1247,7 @@ useEffect(() => {
 
         return () => clearTimeout(timeout);
       }
-    }, [results, caScores, overall, subjects, selectedStudent, teacherData, selectedTerm, resultsPushed]);
+    }, [results, caScores, overall, subjects, selectedStudent, teacherData, selectedTerm, resultsPushed, currentAcademicYear, academicYearLoading]);
 
     // Add this helper function near the top of your file
 function isValidObjectId(id) {
@@ -1207,7 +1263,7 @@ useEffect(() => {
     isValidObjectId(selectedStudent._id)
   ) {
     apiFetch(
-      `${API_BASE_URL}/api/results/student/${selectedStudent._id}/all?className=${teacherData.className}&term=${selectedTerm}`
+      `${API_BASE_URL}/api/results/student/${selectedStudent._id}/all?className=${teacherData.className}&term=${selectedTerm}&academicYear=${encodeURIComponent(currentAcademicYear)}`
     )
       .then(res => res.json())
       .then(backendData => {
@@ -1771,7 +1827,7 @@ useEffect(() => {
                     <input
                       type="text"
                       className="border rounded px-2 py-1 w-full"
-                      value="2025/2026"
+                      value={currentAcademicYear}
                       readOnly
                       disabled
                       placeholder="Academic Session"

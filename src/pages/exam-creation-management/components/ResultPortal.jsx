@@ -105,6 +105,7 @@ const ResultPortal = () => {
     const [dirtyStudents, setDirtyStudents] = useState({}); // <-- New state for tracking dirty students
     const [showDeleteSubjectConfirm, setShowDeleteSubjectConfirm] = useState(null); // <-- New state for delete subject confirmation
     const [isGeneralPushing, setIsGeneralPushing] = useState(false);
+    const [generalPushProgress, setGeneralPushProgress] = useState({ completed: 0, total: 0 });
     const [showGeneralPushConfirm, setShowGeneralPushConfirm] = useState(false);
 
     function buildSaveAllPayload(studentId, isPush = false) {
@@ -1017,7 +1018,8 @@ const handleRemoveSubject = async (subject) => {
 };
 
 // Push individual student result
-const handlePushIndividualResult = async (studentId) => {
+const handlePushIndividualResult = async (studentId, options = {}) => {
+  const { bulk = false } = options;
   if (academicYearLoading || !currentAcademicYear) {
     setErrorMsg(academicYearLoading
       ? 'Please wait while the school academic year is loaded.'
@@ -1025,9 +1027,11 @@ const handlePushIndividualResult = async (studentId) => {
     return;
   }
   if (resultsPushed[studentId]) return; // Prevent double push
-  setIsSubmitting(true);
-  setSuccessMsg('');
-  setErrorMsg('');
+  if (!bulk) {
+    setIsSubmitting(true);
+    setSuccessMsg('');
+    setErrorMsg('');
+  }
   let success = true;
   try {
     // Always use buildSaveAllPayload to include average, C.A.T, Exam, etc.
@@ -1104,7 +1108,7 @@ const handlePushIndividualResult = async (studentId) => {
     }
     if (success) {
       setResultsPushed(prev => ({ ...prev, [studentId]: true }));
-      setSuccessMsg('Student result has been successfully pushed.');
+      if (!bulk) setSuccessMsg('Student result has been successfully pushed.');
       // Update localStorage with current state after push (retains data even if pushed)
       localStorage.setItem(
         `resultPortal_${teacherData.className}_${selectedTerm}_${studentId}`,
@@ -1117,18 +1121,18 @@ const handlePushIndividualResult = async (studentId) => {
       );
       // Clear dirty flag
       setDirtyStudents(prev => ({ ...prev, [studentId]: false }));
-      setIsLoadingResults(true); // Show spinner while fetching
-      apiFetch(`${API_BASE_URL}/api/results/class/${encodeURIComponent(teacherData.className)}/${encodeURIComponent(selectedTerm)}?academicYear=${encodeURIComponent(currentAcademicYear)}`, {
-        credentials: 'include'
-      })
-        .then(res => res.json())
-        .then(data => {
-          setTeacherResults(Array.isArray(data) ? data : []);
+      if (!bulk) {
+        setIsLoadingResults(true);
+        apiFetch(`${API_BASE_URL}/api/results/class/${encodeURIComponent(teacherData.className)}/${encodeURIComponent(selectedTerm)}?academicYear=${encodeURIComponent(currentAcademicYear)}`, {
+          credentials: 'include'
         })
-        .finally(() => setIsLoadingResults(false));
+          .then(res => res.json())
+          .then(data => setTeacherResults(Array.isArray(data) ? data : []))
+          .finally(() => setIsLoadingResults(false));
+      }
 
             // --- Re-fetch pushed status for the student (only confirm, never undo) ---
-      apiFetch(`${API_BASE_URL}/api/results/student/${studentId}/pushed?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}&academicYear=${encodeURIComponent(currentAcademicYear)}`, {
+      if (!bulk) apiFetch(`${API_BASE_URL}/api/results/student/${studentId}/pushed?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}&academicYear=${encodeURIComponent(currentAcademicYear)}`, {
         credentials: 'include'
       })
         .then(res => res.json())
@@ -1143,14 +1147,19 @@ const handlePushIndividualResult = async (studentId) => {
         });
       // --- END ADD ---
     } else {
-      setErrorMsg('Failed to update student result. Please try again.');
+      if (!bulk) setErrorMsg('Failed to update student result. Please try again.');
+      success = false;
     }
   } catch (err) {
-    setErrorMsg('Failed to update student result. Please try again.');
+    if (!bulk) setErrorMsg('Failed to update student result. Please try again.');
+    success = false;
   }
-  setIsSubmitting(false);
-  setShowPushConfirm(false);
-  setPendingPushStudentId(null);
+  if (!bulk) {
+    setIsSubmitting(false);
+    setShowPushConfirm(false);
+    setPendingPushStudentId(null);
+  }
+  return success;
 };
 const handleGeneralPush = async () => {
   if (academicYearLoading || !currentAcademicYear) {
@@ -1159,28 +1168,62 @@ const handleGeneralPush = async () => {
       : 'The school current academic year is not configured. Ask the administrator to set it before pushing results.');
     return;
   }
+  const pendingStudents = students.filter(student => !resultsPushed[student._id]);
+  if (!pendingStudents.length) {
+    setSuccessMsg('All student results have already been pushed.');
+    return;
+  }
+
   setIsGeneralPushing(true);
   setSuccessMsg('');
   setErrorMsg('');
-  let allSuccess = true;
-  let failedStudents = [];
+  setGeneralPushProgress({ completed: 0, total: pendingStudents.length });
 
-  for (const student of students) {
-    if (resultsPushed[student._id]) continue; // Skip already pushed
-    try {
-      await handlePushIndividualResult(student._id);
-    } catch {
-      allSuccess = false;
-      failedStudents.push(student.name);
+  // Small bounded concurrency keeps the browser responsive without flooding
+  // the API or creating a large burst of MongoDB writes.
+  const concurrency = Math.min(3, pendingStudents.length);
+  let nextIndex = 0;
+  let completed = 0;
+  const failedStudents = [];
+
+  const worker = async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= pendingStudents.length) return;
+      const student = pendingStudents[index];
+      try {
+        const pushed = await handlePushIndividualResult(student._id, { bulk: true });
+        if (!pushed) failedStudents.push(student.name);
+      } catch {
+        failedStudents.push(student.name);
+      } finally {
+        completed += 1;
+        setGeneralPushProgress({ completed, total: pendingStudents.length });
+      }
     }
-  }
+  };
 
-  if (allSuccess) {
-    setSuccessMsg('All student results have been successfully pushed.');
-  } else {
-    setErrorMsg(`Failed to push results for: ${failedStudents.join(', ')}. Please try again.`);
+  try {
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    if (failedStudents.length === 0) {
+      setSuccessMsg(`Successfully pushed results for all ${pendingStudents.length} students.`);
+    } else {
+      setErrorMsg(`Could not push results for: ${failedStudents.join(', ')}. You can retry the failed students.`);
+    }
+    // Refresh the class result list once after the batch, not after every student.
+    const refreshResponse = await apiFetch(
+      `${API_BASE_URL}/api/results/class/${encodeURIComponent(teacherData.className)}/${encodeURIComponent(selectedTerm)}?academicYear=${encodeURIComponent(currentAcademicYear)}`,
+      { credentials: 'include' }
+    );
+    if (refreshResponse.ok) {
+      const data = await refreshResponse.json();
+      setTeacherResults(Array.isArray(data) ? data : []);
+    }
+  } catch {
+    setErrorMsg('The general push could not be completed. Please retry the students that remain unpushed.');
+  } finally {
+    setIsGeneralPushing(false);
   }
-  setIsGeneralPushing(false);
 };
 // Load saved result data for selected student
    // 3. Load subjects from localStorage for selected student
@@ -2022,6 +2065,25 @@ useEffect(() => {
     )}
   </Button>
 </div>
+{isGeneralPushing && (
+  <div className="mb-5 rounded-xl border border-border bg-card p-4 shadow-sm" aria-live="polite">
+    <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+      <span className="font-medium text-foreground">Sending results securely…</span>
+      <span className="tabular-nums text-muted-foreground">
+        {generalPushProgress.completed} / {generalPushProgress.total}
+      </span>
+    </div>
+    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+      <div
+        className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out"
+        style={{ width: `${generalPushProgress.total ? (generalPushProgress.completed / generalPushProgress.total) * 100 : 0}%` }}
+      />
+    </div>
+    <p className="mt-2 text-xs text-muted-foreground">
+      You can keep the page open while results are processed in small batches.
+    </p>
+  </div>
+)}
 
 {/* Student Grid */}
 {isLoadingStudents ? (

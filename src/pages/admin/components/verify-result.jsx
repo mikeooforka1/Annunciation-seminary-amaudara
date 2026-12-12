@@ -109,6 +109,7 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
   const [adminId, setAdminId] = useState('');
   const [message, setMessage] = useState('');
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [bulkReviewProgress, setBulkReviewProgress] = useState({ completed: 0, total: 0 });
   const [refreshKey, setRefreshKey] = useState(0);
   const [classVerificationLoading, setClassVerificationLoading] = useState(false);
   const [classList, setClassList] = useState([]);
@@ -864,18 +865,25 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
   };
 
   // Mark individual student result as reviewed (admin review)
-  const handleReviewStudent = async (studentId, retryCount = 0) => {
-    setMessage('');
-    setReviewLoading(true);
+  const handleReviewStudent = async (studentId, retryCount = 0, options = {}) => {
+    const { bulk = false } = options;
+    if (!bulk) {
+      setMessage('');
+      setReviewLoading(true);
+    }
     if (!adminId) {
-      setMessage('Admin ID not found. Please log in again.');
-      setReviewLoading(false);
-      return;
+      if (!bulk) {
+        setMessage('Admin ID not found. Please log in again.');
+        setReviewLoading(false);
+      }
+      return false;
     }
     if (!isValidObjectId(studentId)) {
-      setMessage('Invalid student ID.');
-      setReviewLoading(false);
-      return;
+      if (!bulk) {
+        setMessage('Invalid student ID.');
+        setReviewLoading(false);
+      }
+      return false;
     }
     const normalizedClassName = getHistoricalClassName(studentId).toLowerCase();
     const normalizedTerm = selectedTerm ? selectedTerm.toLowerCase() : '';
@@ -973,19 +981,26 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
           ...prev,
           [studentId]: 'reviewed'
         }));
-        setMessage('Result updated and marked as reviewed!');
-        setTimeout(() => setMessage(''), 1500);
-        setTimeout(() => {
-          setRefreshKey(prev => prev + 1);
-        }, 700);
-        setReviewLoading(false);
+        if (!bulk) {
+          setMessage('Result updated and marked as reviewed!');
+          setTimeout(() => setMessage(''), 1500);
+          setTimeout(() => setRefreshKey(prev => prev + 1), 700);
+          setReviewLoading(false);
+        }
+        return true;
       } else {
-        setMessage(data.error || 'Failed to mark as reviewed.');
-        setReviewLoading(false);
+        if (!bulk) {
+          setMessage(data.error || 'Failed to mark as reviewed.');
+          setReviewLoading(false);
+        }
+        return false;
       }
     } catch (err) {
-      setMessage('Network error. Please try again.');
-      setReviewLoading(false);
+      if (!bulk) {
+        setMessage('Network error. Please try again.');
+        setReviewLoading(false);
+      }
+      return false;
     }
   };
 
@@ -1128,20 +1143,38 @@ for (const student of students) {
       return;
     }
 
-    // Review all students
+    // Review with limited concurrency: the browser remains interactive and
+    // the API is not flooded with every student's writes at once.
     try {
-      for (const student of students) {
-        await handleReviewStudent(student._id);
+      const concurrency = Math.min(3, students.length);
+      let nextIndex = 0;
+      let completed = 0;
+      const failedStudents = [];
+      const worker = async () => {
+        while (true) {
+          const index = nextIndex++;
+          if (index >= students.length) return;
+          const student = students[index];
+          const reviewed = await handleReviewStudent(student._id, 0, { bulk: true });
+          if (!reviewed) failedStudents.push(student.name);
+          completed += 1;
+          setBulkReviewProgress({ completed, total: students.length });
+        }
+      };
+      setBulkReviewProgress({ completed: 0, total: students.length });
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      if (failedStudents.length) {
+        setMessage(`Some results could not be reviewed: ${failedStudents.join(', ')}. Retry those students individually.`);
+      } else {
+        setMessage('All students reviewed!');
       }
-      setMessage('All students reviewed!');
-      setTimeout(() => setMessage(''), 1500);
-      setTimeout(() => {
-        setRefreshKey(prev => prev + 1);
-      }, 700);
+      setTimeout(() => setMessage(''), 2500);
+      setTimeout(() => setRefreshKey(prev => prev + 1), 700);
     } catch (err) {
       setMessage('An error occurred while reviewing all students.');
     }
     setReviewLoading(false);
+    setShowReviewAllConfirmModal(false);
   };
 
   const noResultsPushed = students.every(
@@ -2035,11 +2068,24 @@ for (const student of students) {
             <p className="mb-6">
               Are you sure you want to mark all students as reviewed? This action cannot be undone.
             </p>
+            {reviewLoading && (
+              <div className="mb-5 text-left" aria-live="polite">
+                <div className="mb-2 flex items-center justify-between text-sm text-muted-foreground">
+                  <span>Reviewing results…</span>
+                  <span>{bulkReviewProgress.completed} / {bulkReviewProgress.total}</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out"
+                    style={{ width: `${bulkReviewProgress.total ? (bulkReviewProgress.completed / bulkReviewProgress.total) * 100 : 0}%` }}
+                  />
+                </div>
+              </div>
+            )}
             <div className="flex justify-center gap-4 mt-6">
               <button
                 className="px-4 py-2 bg-info text-white rounded hover:bg-info/80 transition"
                 onClick={async () => {
-                  setShowReviewAllConfirmModal(false);
                   await handleReviewAllStudents();
                 }}
                 disabled={reviewLoading}
@@ -2049,6 +2095,7 @@ for (const student of students) {
               <button
                 className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
                 onClick={() => setShowReviewAllConfirmModal(false)}
+                disabled={reviewLoading}
               >
                 Cancel
               </button>

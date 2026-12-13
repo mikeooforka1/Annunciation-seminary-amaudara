@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { TbFidgetSpinner } from "react-icons/tb";
 import RoleBasedHeader from '../../../components/ui/RoleBasedHeader';
@@ -100,6 +100,7 @@ const ResultPortal = () => {
     const [caScores, setCaScores] = useState({});
     const [selectedStudent, setSelectedStudent] = useState(null);
     const [resultsPushed, setResultsPushed] = useState({});
+    const pushedStatusScopeRef = useRef('');
     const [showPushConfirm, setShowPushConfirm] = useState(false);
     const [pendingPushStudentId, setPendingPushStudentId] = useState(null);
     const [dirtyStudents, setDirtyStudents] = useState({}); // <-- New state for tracking dirty students
@@ -722,27 +723,60 @@ useEffect(() => {
 }, [teacherResults, students, subjects]);
 
 
-    // --- ADDED: Track pushed status for each student ---
+    // Load pushed state only for the active class, term, and academic year.
     useEffect(() => {
-      if (students.length && teacherData?.className && selectedTerm) {
-        const fetchPushedStatus = async () => {
-          const pushedStatus = {};
-          for (const student of students) {
-            try {
-              const res = await apiFetch(
-                `${API_BASE_URL}/api/results/student/${student._id}/pushed?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}&academicYear=${encodeURIComponent(currentAcademicYear)}`
-              );
-              const pushedResults = await res.json();
-              pushedStatus[student._id] = Array.isArray(pushedResults) && pushedResults.length > 0;
-            } catch {
-              pushedStatus[student._id] = false;
-            }
-          }
-          setResultsPushed(prev => ({ ...prev, ...pushedStatus }));
-        };
-        fetchPushedStatus();
+      if (
+        !students.length ||
+        !teacherData?.className ||
+        !selectedTerm ||
+        academicYearLoading ||
+        !currentAcademicYear
+      ) return undefined;
+
+      const scope = `${teacherData.className}|${selectedTerm}|${currentAcademicYear}`;
+      if (pushedStatusScopeRef.current !== scope) {
+        pushedStatusScopeRef.current = scope;
+        setResultsPushed({});
       }
-    }, [students, teacherData, selectedTerm]);
+
+      let active = true;
+      const fetchPushedStatus = async () => {
+        const pushedStatusEntries = await Promise.all(students.map(async student => {
+          try {
+            const response = await apiFetch(
+              `${API_BASE_URL}/api/results/student/${student._id}/pushed?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}&academicYear=${encodeURIComponent(currentAcademicYear)}`,
+              { cache: 'no-store' }
+            );
+            if (!response.ok) {
+              throw new Error(`Pushed status request failed (${response.status}).`);
+            }
+            const pushedResults = await response.json();
+            return [student._id, Array.isArray(pushedResults) && pushedResults.length > 0];
+          } catch (error) {
+            console.error(`Unable to load pushed status for student ${student._id}:`, error);
+            return [student._id, null];
+          }
+        }));
+
+        if (!active || pushedStatusScopeRef.current !== scope) return;
+        setResultsPushed(previous => {
+          const updated = { ...previous };
+          pushedStatusEntries.forEach(([studentId, isPushed]) => {
+            if (isPushed === true) {
+              updated[studentId] = true;
+            } else if (isPushed === false && updated[studentId] !== true) {
+              updated[studentId] = false;
+            }
+          });
+          return updated;
+        });
+      };
+
+      fetchPushedStatus();
+      return () => {
+        active = false;
+      };
+    }, [students, teacherData?.className, selectedTerm, currentAcademicYear, academicYearLoading]);
     // --- END ADDED ---
 
     // --- ADDED: Track verified status for each student ---
@@ -1133,7 +1167,7 @@ const handlePushIndividualResult = async (studentId, options = {}) => {
 
             // --- Re-fetch pushed status for the student (only confirm, never undo) ---
       if (!bulk) apiFetch(`${API_BASE_URL}/api/results/student/${studentId}/pushed?className=${encodeURIComponent(teacherData.className)}&term=${encodeURIComponent(selectedTerm)}&academicYear=${encodeURIComponent(currentAcademicYear)}`, {
-        credentials: 'include'
+              cache: 'no-store'
       })
         .then(res => res.json())
         .then(pushedResults => {
@@ -2101,7 +2135,8 @@ useEffect(() => {
                 onClick={() => setSelectedStudent(student)}
             >
                 {resultsPushed[student._id] && (
-                    <span className="absolute top-2 left-2 bg-green-600 text-white text-xs font-bold px-2 py-1 rounded shadow z-10">
+                    <span className="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white/95 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-emerald-700 shadow-md shadow-emerald-950/10 backdrop-blur" aria-label="Result pushed to admin">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
                         Pushed
                     </span>
                 )}

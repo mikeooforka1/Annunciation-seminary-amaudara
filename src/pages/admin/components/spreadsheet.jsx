@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { TiArrowBackOutline } from "react-icons/ti";
+import StudentPositionBoard from '../../../components/StudentPositionBoard';
 import { FixedSizeList as List } from 'react-window';
 import { addToQueue, getQueue, clearQueue } from '../../../utils/offlineQueue';
 import { loadOfflineState, saveOfflineState } from '../../../utils/offlineQueue';
@@ -1689,7 +1690,7 @@ const handleExportPDF = async () => {
     setResetLoading(false);
   };
   return (
-    <div className="p-4">
+    <div className="min-h-screen bg-slate-50/60 px-3 py-4 sm:px-4 lg:px-6">
       {dataError && <div role="alert" className="m-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">{dataError}</div>}
       {/* Online/Offline Status Indicator */}
       <div className="flex items-center mb-4">
@@ -1726,7 +1727,7 @@ const handleExportPDF = async () => {
         Back to Student List
       </button>
 
-      <h2 className="text-xl font-bold mb-4">
+      <h2 className="mb-5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
         Spreadsheet View for {selectedClass.toUpperCase()}
         {selectedTerm && ` (${selectedTerm.charAt(0).toUpperCase() + selectedTerm.slice(1)} Term)`}
         {selectedAcademicYear && ` · ${selectedAcademicYear}`}
@@ -1752,29 +1753,30 @@ const handleExportPDF = async () => {
   </div>
 )}
 
-{/* Updated button code */}
-<button
-  className="mb-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition ml-2 disabled:bg-gray-400 disabled:cursor-not-allowed"
-  onClick={handleExportPDF}
-  disabled={isExportingPDF || loading}
-  title={isExportingPDF ? "Exporting PDF..." : "Export spreadsheet to PDF"}
->
-  {isExportingPDF ? (
-    <>
-      <span className="inline-block animate-spin mr-2">⏳</span>
-      Exporting...
-    </>
-  ) : (
-    "📄 Export to PDF"
-  )}
-</button> 
-      <button
-        className="mb-4 px-4 py-2 bg-primary text-white rounded"
-        onClick={handleSaveAll}
-        disabled={saving}
-      >
-        {saving ? "Saving..." : "Save Changes"}
-      </button>
+      <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <button
+          className="w-full rounded-xl bg-blue-600 px-4 py-2.5 font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400 sm:w-auto"
+          onClick={handleExportPDF}
+          disabled={isExportingPDF || loading}
+          title={isExportingPDF ? "Exporting PDF..." : "Export spreadsheet to PDF"}
+        >
+          {isExportingPDF ? (
+            <>
+              <span className="mr-2 inline-block animate-spin">⏳</span>
+              Exporting...
+            </>
+          ) : (
+            "📄 Export to PDF"
+          )}
+        </button>
+        <button
+          className="w-full rounded-xl bg-primary px-4 py-2.5 font-semibold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+          onClick={handleSaveAll}
+          disabled={saving}
+        >
+          {saving ? "Saving..." : "Save Changes"}
+        </button>
+      </div>
       
 
       {loading && (
@@ -1806,25 +1808,152 @@ const handleExportPDF = async () => {
           </div>
         </div>
       )}
-      <style>{`@keyframes spreadsheet-progress { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }`}</style>
+      <style>{`
+        @keyframes spreadsheet-progress { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }
+        #printable-table .spreadsheet-scroll-area {
+          -webkit-overflow-scrolling: touch;
+          overscroll-behavior: contain;
+          scroll-behavior: smooth;
+          scrollbar-color: #94a3b8 #e2e8f0;
+          scrollbar-width: thin;
+        }
+        #printable-table .spreadsheet-scroll-area::-webkit-scrollbar { width: 10px; height: 10px; }
+        #printable-table .spreadsheet-scroll-area::-webkit-scrollbar-track { background: #e2e8f0; border-radius: 999px; }
+        #printable-table .spreadsheet-scroll-area::-webkit-scrollbar-thumb { background: #94a3b8; border: 2px solid #e2e8f0; border-radius: 999px; }
+        #printable-table .spreadsheet-scroll-area::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        #printable-table .results-table { width: 100%; min-width: max-content; border-collapse: separate; border-spacing: 0; }
+        #printable-table .results-table thead th {
+          position: sticky;
+          top: 0;
+          z-index: 10;
+          padding: 0.75rem 0.65rem;
+          border-right: 1px solid #e2e8f0;
+          border-bottom: 1px solid #cbd5e1;
+          background: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
+          color: #334155;
+          font-size: 0.72rem;
+          font-weight: 800;
+          letter-spacing: 0.035em;
+          white-space: nowrap;
+        }
+        #printable-table .results-table th,
+        #printable-table .results-table td { box-sizing: border-box; }
+        #printable-table .results-table .sheet-status-column {
+          left: 0;
+          width: 84px;
+          min-width: 84px;
+          position: sticky;
+        }
+        #printable-table .results-table .sheet-student-column {
+          left: 84px;
+          width: 152px;
+          min-width: 152px;
+          position: sticky;
+          overflow-wrap: anywhere;
+        }
+        #printable-table .results-table thead .sheet-status-column,
+        #printable-table .results-table thead .sheet-student-column { z-index: 20; }
+        #printable-table .results-table tbody .sheet-status-column,
+        #printable-table .results-table tbody .sheet-student-column {
+          z-index: 9;
+          background-color: #fff;
+        }
+        @media (min-width: 640px) {
+          #printable-table .results-table .sheet-status-column { width: 96px; min-width: 96px; }
+          #printable-table .results-table .sheet-student-column { left: 96px; width: 200px; min-width: 200px; }
+        }
+        #printable-table .results-table td {
+          padding: 0.65rem;
+          border-right: 1px solid #e2e8f0;
+          border-bottom: 1px solid #e2e8f0;
+          background-color: #fff;
+          vertical-align: middle;
+        }
+        #printable-table .results-table td.subject-grade-cell {
+          min-width: 92px;
+          color: #1d4ed8;
+          font-weight: 800;
+          text-align: center;
+        }
+        #printable-table .results-table td.subject-grade-cell > span {
+          display: inline-flex;
+          min-width: 2.5rem;
+          justify-content: center;
+          padding: 0.3rem 0.6rem;
+          border: 1px solid #bfdbfe;
+          border-radius: 9999px;
+          background: linear-gradient(145deg, #fff 0%, #dbeafe 100%);
+          box-shadow: 0 2px 6px rgb(37 99 235 / 10%);
+        }
+        #printable-table .results-table td.subject-remark-cell { min-width: 160px; }
+        #printable-table .results-table td.subject-remark-cell > span {
+          display: block;
+          min-width: 140px;
+          max-width: 240px;
+          padding: 0.45rem 0.6rem;
+          border: 1px solid #fde68a;
+          border-radius: 0.6rem;
+          background: linear-gradient(145deg, #fff 0%, #fffbeb 100%);
+          color: #854d0e;
+          font-size: 0.8rem;
+          line-height: 1.35;
+          white-space: normal;
+        }
+        #printable-table .results-table tbody tr:nth-child(even) td { background-color: #f8fafc; }
+        #printable-table .results-table tbody tr:hover td { background-color: #eff6ff; }
+        #printable-table .results-table tbody tr:hover td.sheet-status-column,
+        #printable-table .results-table tbody tr:hover td.sheet-student-column { background-color: #eff6ff !important; }
+        #printable-table .results-table input {
+          min-height: 2.25rem;
+          border-color: #cbd5e1;
+          border-radius: 0.5rem;
+          text-align: center;
+          transition: border-color 150ms ease, box-shadow 150ms ease;
+        }
+        #printable-table .results-table input:focus {
+          border-color: #3b82f6;
+          outline: 2px solid transparent;
+          box-shadow: 0 0 0 3px rgb(59 130 246 / 18%);
+        }
+      `}</style>
+      {!loading && selectedClass && students.length > 0 && (
+        <StudentPositionBoard
+          students={students}
+          results={editResults}
+          statuses={resultStatusMap}
+          className={selectedClass}
+          academicYear={selectedAcademicYear}
+          term={selectedTerm}
+        />
+      )}
       {!loading && selectedClass && (
-  <div id="printable-table">
-    <div
-      style={{
-        width: "100%",
-        minHeight: 300,
-        height: "calc(100vh - 220px)",
-        overflowX: "auto",
-        overflowY: "auto",
-        position: "relative"
-      }}
-    >
-      <div style={{ minWidth: "1200px" }}>
-        <table className="min-w-max border border-gray-300">
+  <div id="printable-table" className="mt-4 min-w-0">
+    <div className="mb-3 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <div>
+        <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-blue-700">Class results</p>
+        <h3 className="mt-1 text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">Results spreadsheet</h3>
+        <p className="mt-1 text-xs text-slate-500 sm:text-sm">Scroll horizontally to view all subjects and vertically to browse students.</p>
+      </div>
+      <div className="flex flex-wrap gap-2 text-xs font-bold text-slate-600">
+        <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5">{students.length} students</span>
+        <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5">{subjectsOrder.length} subjects</span>
+      </div>
+    </div>
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-200/60">
+      <div
+        className="spreadsheet-scroll-area max-w-full"
+        style={{
+          height: "min(78vh, 900px)",
+          minHeight: 280,
+          overflow: "auto",
+          position: "relative"
+        }}
+      >
+        <table className="results-table min-w-max">
                            <thead style={{ position: "sticky", top: 0, zIndex: 10 }}>
                 <tr>
-                  <th className="border px-2 py-1 bg-gray-100" style={{ position: "sticky", left: 0, zIndex: 20 }}>Status</th>
-                  <th className="border px-2 py-1 bg-gray-100" style={{ position: "sticky", left: 60, zIndex: 20 }}>Student Name</th>
+                  <th className="sheet-status-column border px-2 py-1 bg-gray-100">Status</th>
+                  <th className="sheet-student-column border px-2 py-1 bg-gray-100">Student Name</th>
                   {subjectsOrder.map(subject => (
                     <React.Fragment key={subject}>
                       <th 
@@ -1968,7 +2097,7 @@ const handleExportPDF = async () => {
                   const isLocked = resultStatusMap[student._id] === 'reviewed' || resultStatusMap[student._id] === 'verified';
                   return (
                     <tr key={student._id}>
-                      <td className="border px-2 py-1" style={{ position: "sticky", left: 0, zIndex: 19, backgroundColor: "#fff" }}>
+                      <td className="sheet-status-column border px-2 py-1">
                         {resultStatusMap[student._id] === 'verified' ? (
                           <span className="text-success font-semibold">Verified</span>
                         ) : resultStatusMap[student._id] === 'reviewed' ? (
@@ -1977,7 +2106,7 @@ const handleExportPDF = async () => {
                           <span className="text-warning font-semibold">Pending</span>
                         )}
                       </td>
-                      <td className="border px-2 py-1" style={{ position: "sticky", left: 60, zIndex: 19, backgroundColor: "#fff" }}>
+                      <td className="sheet-student-column border px-2 py-1">
                         {student.name || student.fullName || student.username}
                       </td>
                       {subjectsOrder.map(subject => {
@@ -2015,8 +2144,8 @@ const handleExportPDF = async () => {
                               />
                             </td>
                             <td>{Number(subjEdit?.cat ?? subjEdit?.cat1 ?? 0) + Number(subjEdit?.exam ?? 0)}</td>
-                            <td>{subjEdit?.grade ?? ""}</td>
-                            <td>{subjEdit?.remark ?? ""}</td>
+                            <td className="subject-grade-cell"><span>{subjEdit?.grade ?? ""}</span></td>
+                            <td className="subject-remark-cell"><span>{subjEdit?.remark ?? ""}</span></td>
                           </React.Fragment>
                         );
                       })}
@@ -2091,7 +2220,7 @@ const handleExportPDF = async () => {
                         {editResults[student._id]?._overall?.headTeacherRemark ?? ""}
                       </td>
                       <td className="border px-2 py-1">{overall.academicYear || selectedAcademicYear || "—"}</td>
-                      <td className="border px-2 py-1">{overall.nextTerm ?? "25/09/2026"}</td>
+                      <td className="border px-2 py-1">{overall.nextTerm ?? "13/1/2027"}</td>
                       <td className="border px-2 py-1">
                         <img
                           src="/assets/images/rector-signature.jpg"

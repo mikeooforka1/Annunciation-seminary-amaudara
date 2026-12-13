@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ResultsTable from '../../results-analytics-portal/components/ResultsTable';
+import StudentPositionBoard from '../../../components/StudentPositionBoard';
 
 // Add ss1c to the manual class list
 // Reject invalid API payloads before array operations or result processing.
@@ -705,7 +706,7 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
       }
     });
     if (selectedAcademicYear) overallFields.academicYear = selectedAcademicYear;
-    overallFields.nextTerm = "25/09/2026";
+    overallFields.nextTerm = "13/1/2027";
     const avg = Number(result.average ?? 0);
     overallFields.teacherComment = getDeansRemark(avg);
     overallFields.headTeacherRemark = getRectorsRemark(avg);
@@ -947,7 +948,7 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
         }
       });
       if (selectedAcademicYear) overallFields.academicYear = selectedAcademicYear;
-      overallFields.nextTerm = "25/09/2026";
+      overallFields.nextTerm = "13/1/2027";
       // --- Set deans and rectors remark dynamically based on average ---
       const avg = Number(overallFields.average ?? 0);
       overallFields.teacherComment = getDeansRemark(avg);
@@ -1370,6 +1371,14 @@ for (const student of students) {
               ? ` · ${students.filter(student => !student.userLinked).length} record(s) have no matching current student account`
               : ''}
           </p>
+          <StudentPositionBoard
+            students={students}
+            results={editResults}
+            statuses={verifiedStudents}
+            className={classList.find(c => c.id === selectedClass)?.name || students[0]?.className || selectedClass}
+            academicYear={selectedAcademicYear}
+            term={selectedTerm}
+          />
           <table className="w-full border border-border rounded mb-4">
             <thead>
               <tr>
@@ -1834,7 +1843,7 @@ for (const student of students) {
                         <input
                           type="text"
                           className="border rounded px-2 py-1 w-full"
-                          value="25/09/2026"
+                          value="13/1/2027"
                           readOnly
                           disabled
                           placeholder="Next Term Begins"

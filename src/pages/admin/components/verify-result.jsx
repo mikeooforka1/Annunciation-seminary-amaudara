@@ -1342,7 +1342,7 @@ for (const student of students) {
             </div>
           )}
           <button
-            className="w-full rounded bg-info px-4 py-2 text-white transition hover:bg-info/80 sm:w-auto"
+            className="w-full rounded-xl border border-emerald-500 bg-gradient-to-r from-emerald-600 to-green-700 px-4 py-2.5 font-semibold text-white shadow-md shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:from-emerald-500 hover:to-green-600 hover:shadow-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/60 disabled:cursor-not-allowed disabled:from-slate-400 disabled:to-slate-500 disabled:border-slate-300 disabled:shadow-none sm:w-auto"
             onClick={handleReviewAllClick}
             disabled={
               reviewLoading ||
@@ -1374,7 +1374,7 @@ for (const student of students) {
             </h3>
          
 <button
-  className="w-full shrink-0 rounded bg-primary px-4 py-2 text-white transition hover:bg-primary/80 sm:w-auto"
+  className="w-full shrink-0 rounded-xl border border-indigo-500 bg-gradient-to-r from-indigo-600 to-violet-700 px-4 py-2.5 font-semibold text-white shadow-md shadow-indigo-900/15 transition hover:-translate-y-0.5 hover:from-indigo-500 hover:to-violet-600 hover:shadow-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300/60 sm:w-auto"
   onClick={() => navigate('/admin/spreadsheet', {
     state: {
       selectedClass,
@@ -2228,7 +2228,7 @@ for (const student of students) {
             )}
             <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
               <button
-                className="w-full rounded bg-info px-4 py-2 text-white transition hover:bg-info/80 sm:w-auto"
+                className="w-full rounded-xl border border-emerald-500 bg-gradient-to-r from-emerald-600 to-green-700 px-4 py-2.5 font-semibold text-white shadow-md shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:from-emerald-500 hover:to-green-600 hover:shadow-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/60 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                 onClick={async () => {
                   await handleReviewAllStudents();
                 }}

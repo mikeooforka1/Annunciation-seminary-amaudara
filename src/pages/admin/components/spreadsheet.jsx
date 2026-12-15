@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { TiArrowBackOutline } from "react-icons/ti";
 import StudentPositionBoard from '../../../components/StudentPositionBoard';
+import SpreadsheetExportHeader from './SpreadsheetExportHeader';
 import { FixedSizeList as List } from 'react-window';
 import { addToQueue, getQueue, clearQueue } from '../../../utils/offlineQueue';
 import { loadOfflineState, saveOfflineState } from '../../../utils/offlineQueue';
@@ -855,24 +856,112 @@ const Spreadsheet = () => {
 const handleExportPDF = async () => {
   setIsExportingPDF(true);
   const savedStyles = new Map();
+  let openedBoardForExport = false;
   const setTemporaryStyles = (element, styles) => {
+    if (!element) return;
     if (!savedStyles.has(element)) savedStyles.set(element, element.getAttribute("style"));
     Object.assign(element.style, styles);
   };
+  const waitForRender = () =>
+    new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
   try {
+    const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3", compress: true });
+    const margin = 8;
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const imageWidth = pageWidth - margin * 2;
+    const pageCssWidth = Math.floor(imageWidth * 96 / 25.4);
+
+    const reportHeader = document.getElementById("spreadsheet-export-header");
     const printArea = document.getElementById("printable-table");
     const table = printArea?.querySelector(".results-table");
     const scrollArea = printArea?.querySelector(".spreadsheet-scroll-area");
     const tableFrame = scrollArea?.parentElement;
     const tableHead = table?.querySelector("thead");
     const tableBody = table?.querySelector("tbody");
-    if (!printArea || !table || !scrollArea || !tableFrame || !tableHead || !tableBody) {
+    const positionBoard = document.getElementById("spreadsheet-position-board");
+    const boardSection = positionBoard?.querySelector("section");
+    const boardToggle = positionBoard?.querySelector('button[aria-controls="student-position-board-panel"]');
+    if (!reportHeader || !printArea || !table || !scrollArea || !tableFrame || !tableHead || !tableBody) {
       throw new Error("The spreadsheet is not ready to export.");
     }
 
+    if (boardToggle?.getAttribute("aria-expanded") !== "true") {
+      boardToggle?.click();
+      openedBoardForExport = Boolean(boardToggle);
+      if (openedBoardForExport) await waitForRender();
+    }
+
+    const scaleCanvas = element => {
+      const bounds = element.getBoundingClientRect();
+      const width = Math.max(1, bounds.width);
+      const height = Math.max(1, bounds.height);
+      return Math.min(1.5, 16000 / width, 16000 / height, Math.sqrt(32000000 / (width * height)));
+    };
+
+    setTemporaryStyles(reportHeader, {
+      position: "fixed",
+      left: "0",
+      top: "0",
+      opacity: "0",
+      pointerEvents: "none",
+      width: `${pageCssWidth}px`,
+      maxWidth: "none"
+    });
+    const headerCanvas = await html2canvas(reportHeader, {
+      backgroundColor: "#fff",
+      scale: scaleCanvas(reportHeader),
+      useCORS: true,
+      logging: false,
+      windowWidth: pageCssWidth,
+      scrollX: 0,
+      scrollY: 0,
+      onclone: clonedDocument => {
+        const clonedHeader = clonedDocument.getElementById("spreadsheet-export-header");
+        if (clonedHeader) clonedHeader.style.opacity = "1";
+      }
+    });
+    const reportHeaderImage = headerCanvas.toDataURL("image/png");
+    const reportHeaderHeight = Math.min(38, headerCanvas.height / headerCanvas.width * imageWidth);
+    const contentTop = margin + reportHeaderHeight + 10;
+    const contentHeight = pageHeight - contentTop - margin - 8;
+
+    let hasPdfPage = false;
+    let pageNumber = 0;
+    const beginPdfPage = title => {
+      if (hasPdfPage) pdf.addPage();
+      hasPdfPage = true;
+      pageNumber += 1;
+      pdf.addImage(reportHeaderImage, "PNG", margin, margin, imageWidth, reportHeaderHeight, undefined, "FAST");
+      pdf.setFontSize(11);
+      pdf.setTextColor(30, 41, 59);
+      pdf.text(title, margin, contentTop - 3);
+    };
+    const addCanvasSlice = (canvas, startY, endY, maxPageWidth, drawContent) => {
+      const pageCanvas = document.createElement("canvas");
+      pageCanvas.width = maxPageWidth;
+      pageCanvas.height = endY - startY;
+      const context = pageCanvas.getContext("2d");
+      if (!context) throw new Error("The PDF page could not be prepared.");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      drawContent(context, startY);
+      const imageData = pageCanvas.toDataURL("image/jpeg", 0.94);
+      const heightMm = pageCanvas.height / pageCanvas.width * imageWidth;
+      pageCanvas.width = 0;
+      pageCanvas.height = 0;
+      return { imageData, heightMm };
+    };
+    const addPageFooter = () => {
+      pdf.setFontSize(8);
+      pdf.setTextColor(100);
+      pdf.text(`Page ${pageNumber}`, pageWidth - margin, pageHeight - 3, { align: "right" });
+    };
+
     setTemporaryStyles(printArea, { width: "max-content", maxWidth: "none", overflow: "visible", background: "#fff" });
-    setTemporaryStyles(printArea.firstElementChild, { width: "max-content", minWidth: "100%", maxWidth: "none" });
     setTemporaryStyles(tableFrame, { width: "max-content", maxWidth: "none", overflow: "visible" });
     setTemporaryStyles(scrollArea, {
       width: "max-content",
@@ -886,113 +975,173 @@ const handleExportPDF = async () => {
     setTemporaryStyles(table, { width: "max-content", minWidth: "max-content" });
     setTemporaryStyles(tableHead, { position: "static" });
     table.querySelectorAll(".sheet-status-column, .sheet-student-column").forEach(cell => {
-      setTemporaryStyles(cell, { position: "static", left: "auto", zIndex: "auto" });
+      setTemporaryStyles(cell, {
+        position: "static",
+        left: "auto",
+        zIndex: "auto",
+        width: cell.classList.contains("sheet-status-column") ? "96px" : "200px",
+        minWidth: cell.classList.contains("sheet-status-column") ? "96px" : "200px"
+      });
     });
 
     const tableWidth = Math.max(table.scrollWidth, Math.ceil(table.getBoundingClientRect().width));
-    setTemporaryStyles(printArea, { width: `${tableWidth}px` });
-    setTemporaryStyles(printArea.firstElementChild, { width: `${tableWidth}px` });
     setTemporaryStyles(tableFrame, { width: `${tableWidth}px` });
     setTemporaryStyles(scrollArea, { width: `${tableWidth}px` });
+    setTemporaryStyles(table, { width: `${tableWidth}px` });
 
-    const printBounds = printArea.getBoundingClientRect();
-    const cssWidth = Math.max(1, printBounds.width);
-    const cssHeight = Math.max(1, printArea.scrollHeight);
-    const scale = Math.min(
-      1.5,
-      16000 / cssWidth,
-      16000 / cssHeight,
-      Math.sqrt(32000000 / (cssWidth * cssHeight))
-    );
-    const canvas = await html2canvas(printArea, {
+    const tableBounds = table.getBoundingClientRect();
+    const tableCanvas = await html2canvas(table, {
       backgroundColor: "#fff",
-      scale,
+      scale: scaleCanvas(table),
       useCORS: true,
       logging: false,
       windowWidth: Math.ceil(Math.max(document.documentElement.clientWidth, tableWidth)),
-      windowHeight: Math.ceil(Math.max(document.documentElement.clientHeight, cssHeight)),
+      windowHeight: Math.ceil(Math.max(document.documentElement.clientHeight, table.scrollHeight)),
       scrollX: 0,
-      scrollY: 0
+      scrollY: 0,
+      onclone: clonedDocument => {
+        const clonedTable = clonedDocument.querySelector(".results-table");
+        if (!clonedTable) return;
+        clonedTable.querySelectorAll("input").forEach(input => {
+          const value = input.value.trim() || "—";
+          const replacement = clonedDocument.createElement("span");
+          replacement.textContent = value;
+          replacement.style.cssText = [
+            "display:inline-block",
+            `width:${Math.max(40, input.getBoundingClientRect().width)}px`,
+            "padding:4px",
+            "border:1px solid #cbd5e1",
+            "border-radius:4px",
+            "background:#fff",
+            "color:#0f172a",
+            "font:600 11px Arial,sans-serif",
+            "line-height:1.2",
+            "text-align:center",
+            "box-sizing:border-box"
+          ].join(";");
+          input.replaceWith(replacement);
+        });
+        clonedTable.querySelectorAll("button, .subject-dropdown .subject-dropdown").forEach(element => element.remove());
+        clonedTable.querySelectorAll("th, td").forEach(cell => {
+          cell.style.position = "static";
+          cell.style.left = "auto";
+          cell.style.top = "auto";
+          cell.style.zIndex = "auto";
+          cell.style.transition = "none";
+        });
+      }
     });
-    if (!canvas.width || !canvas.height) throw new Error("The spreadsheet could not be rendered for PDF export.");
+    if (!tableCanvas.width || !tableCanvas.height) throw new Error("The spreadsheet could not be rendered for PDF export.");
 
-    const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3", compress: true });
-    pdf.setProperties({
-      title: `${selectedClass.toUpperCase()} Results Spreadsheet`,
-      subject: `${selectedTerm} term ${ACADEMIC_SESSION}`,
-    });
-    const margin = 8;
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const imageWidth = pageWidth - margin * 2;
-    const imageHeight = pageHeight - margin * 2;
-    const maxSliceHeight = Math.max(1, Math.floor(canvas.width * imageHeight / imageWidth));
-    const scaleY = canvas.height / Math.max(1, printBounds.height);
+    const canvasScaleY = tableCanvas.height / Math.max(1, tableBounds.height);
     const tableHeadBounds = tableHead.getBoundingClientRect();
-    const headerTop = Math.max(0, Math.floor((tableHeadBounds.top - printBounds.top) * scaleY));
+    const headerTop = Math.max(0, Math.floor((tableHeadBounds.top - tableBounds.top) * canvasScaleY));
     const headerHeight = Math.max(1, Math.min(
-      canvas.height - headerTop,
-      Math.ceil(tableHeadBounds.height * scaleY)
+      tableCanvas.height - headerTop,
+      Math.ceil(tableHeadBounds.height * canvasScaleY)
     ));
     const rowEnds = Array.from(tableBody.rows).map(row =>
-      Math.min(canvas.height, Math.ceil((row.getBoundingClientRect().bottom - printBounds.top) * scaleY))
+      Math.min(tableCanvas.height, Math.ceil((row.getBoundingClientRect().bottom - tableBounds.top) * canvasScaleY))
     );
     const findPageEnd = (start, limit) =>
       rowEnds.filter(end => end > start && end <= limit).pop() || limit;
 
-    let startY = 0;
-    let pageNumber = 0;
-    while (startY < canvas.height) {
-      const repeatsHeader = pageNumber > 0;
-      const repeatedHeaderHeight = repeatsHeader ? Math.min(headerHeight, maxSliceHeight - 1) : 0;
-      const bodyCapacity = maxSliceHeight - repeatedHeaderHeight;
-      let endY = findPageEnd(startY, Math.min(canvas.height, startY + bodyCapacity));
-      if (endY <= startY) endY = Math.min(canvas.height, startY + bodyCapacity);
+    const tablePageHeight = Math.max(1, Math.floor(tableCanvas.width * contentHeight / imageWidth));
+    let tableStart = 0;
+    let tablePage = 0;
+    while (tableStart < tableCanvas.height) {
+      const repeatsTableHeader = tablePage > 0;
+      const repeatedHeaderHeight = repeatsTableHeader ? Math.min(headerHeight, tablePageHeight - 1) : 0;
+      const bodyCapacity = tablePageHeight - repeatedHeaderHeight;
+      let tableEnd = findPageEnd(tableStart, Math.min(tableCanvas.height, tableStart + bodyCapacity));
+      if (tableEnd <= tableStart) tableEnd = Math.min(tableCanvas.height, tableStart + bodyCapacity);
 
-      const sliceHeight = (endY - startY) + repeatedHeaderHeight;
+      beginPdfPage("Results Spreadsheet");
+      const sliceHeight = tableEnd - tableStart + repeatedHeaderHeight;
       const pageCanvas = document.createElement("canvas");
-      pageCanvas.width = canvas.width;
+      pageCanvas.width = tableCanvas.width;
       pageCanvas.height = sliceHeight;
-      const pageContext = pageCanvas.getContext("2d");
-      if (!pageContext) throw new Error("The PDF page could not be prepared.");
-      pageContext.imageSmoothingEnabled = true;
-      pageContext.imageSmoothingQuality = "high";
-      if (repeatsHeader) {
-        pageContext.drawImage(canvas, 0, headerTop, canvas.width, repeatedHeaderHeight, 0, 0, canvas.width, repeatedHeaderHeight);
+      const context = pageCanvas.getContext("2d");
+      if (!context) throw new Error("The PDF page could not be prepared.");
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      if (repeatsTableHeader) {
+        context.drawImage(tableCanvas, 0, headerTop, tableCanvas.width, repeatedHeaderHeight, 0, 0, tableCanvas.width, repeatedHeaderHeight);
       }
-      pageContext.drawImage(
-        canvas,
+      context.drawImage(
+        tableCanvas,
         0,
-        startY,
-        canvas.width,
-        endY - startY,
+        tableStart,
+        tableCanvas.width,
+        tableEnd - tableStart,
         0,
         repeatedHeaderHeight,
-        canvas.width,
-        endY - startY
+        tableCanvas.width,
+        tableEnd - tableStart
       );
-
-      if (pageNumber > 0) pdf.addPage();
-      const imageData = pageCanvas.toDataURL("image/jpeg", 0.92);
-      pdf.addImage(
-        imageData,
-        "JPEG",
-        margin,
-        margin,
-        imageWidth,
-        sliceHeight / canvas.width * imageWidth,
-        undefined,
-        "FAST"
-      );
-      pdf.setFontSize(8);
-      pdf.setTextColor(100);
-      pdf.text(`Page ${pageNumber + 1}`, pageWidth - margin, pageHeight - 3, { align: "right" });
+      const imageData = pageCanvas.toDataURL("image/jpeg", 0.94);
+      const imageHeight = sliceHeight / tableCanvas.width * imageWidth;
       pageCanvas.width = 0;
       pageCanvas.height = 0;
-      startY = endY;
-      pageNumber += 1;
+
+      pdf.addImage(imageData, "JPEG", margin, contentTop, imageWidth, imageHeight, undefined, "FAST");
+      addPageFooter();
+      tableStart = tableEnd;
+      tablePage += 1;
     }
 
+    if (boardSection && positionBoard) {
+      setTemporaryStyles(positionBoard, { width: `${pageCssWidth}px`, maxWidth: "none" });
+      setTemporaryStyles(boardSection, {
+        width: `${pageCssWidth}px`,
+        maxWidth: "none",
+        overflow: "visible",
+        margin: "0",
+        boxShadow: "none"
+      });
+      boardSection.querySelectorAll(".overflow-y-auto").forEach(element => {
+        setTemporaryStyles(element, { height: "auto", maxHeight: "none", overflow: "visible" });
+      });
+
+      const boardScale = scaleCanvas(boardSection);
+      const boardBounds = boardSection.getBoundingClientRect();
+      const boardCanvas = await html2canvas(boardSection, {
+        backgroundColor: "#fff",
+        scale: boardScale,
+        useCORS: true,
+        logging: false,
+        windowWidth: pageCssWidth,
+        windowHeight: Math.ceil(Math.max(pageCssWidth, boardSection.scrollHeight)),
+        scrollX: 0,
+        scrollY: 0,
+        onclone: clonedDocument => {
+          clonedDocument.querySelectorAll("#spreadsheet-position-board button").forEach(button => button.remove());
+        }
+      });
+      const boardScaleY = boardCanvas.height / Math.max(1, boardBounds.height);
+      const boardRows = Array.from(positionBoard.querySelectorAll("#student-position-board-panel .overflow-y-auto > div"))
+        .map(row => Math.min(boardCanvas.height, Math.ceil((row.getBoundingClientRect().bottom - boardBounds.top) * boardScaleY)));
+      const boardPageHeight = Math.max(1, Math.floor(boardCanvas.width * contentHeight / imageWidth));
+      let boardStart = 0;
+      while (boardStart < boardCanvas.height) {
+        const boardLimit = Math.min(boardCanvas.height, boardStart + boardPageHeight);
+        const boardEnd = boardRows.filter(end => end > boardStart && end <= boardLimit).pop() || boardLimit;
+        beginPdfPage("Class Position Board");
+        const slice = addCanvasSlice(boardCanvas, boardStart, boardEnd, boardCanvas.width, (context, start) => {
+          context.drawImage(boardCanvas, 0, start, boardCanvas.width, boardEnd - start, 0, 0, boardCanvas.width, boardEnd - start);
+        });
+        pdf.addImage(slice.imageData, "JPEG", margin, contentTop, imageWidth, slice.heightMm, undefined, "FAST");
+        addPageFooter();
+        boardStart = boardEnd;
+      }
+    }
+
+    pdf.setProperties({
+      title: `${selectedClass.toUpperCase()} Results Spreadsheet`,
+      subject: `${selectedTerm} term ${ACADEMIC_SESSION}`
+    });
     const fileName = `${selectedClass || "class"}_${ACADEMIC_SESSION}_${selectedTerm || "term"}_Results.pdf`
       .replace(/[<>:"/\\|?*]+/g, "_");
     pdf.save(fileName);
@@ -1000,6 +1149,10 @@ const handleExportPDF = async () => {
     console.error('Export failed:', error);
     alert(error.message || "Failed to export PDF.");
   } finally {
+    if (openedBoardForExport) {
+      const toggle = document.querySelector('#spreadsheet-position-board button[aria-controls="student-position-board-panel"]');
+      if (toggle?.getAttribute("aria-expanded") === "true") toggle.click();
+    }
     savedStyles.forEach((style, element) => {
       if (style === null) element.removeAttribute("style");
       else element.setAttribute("style", style);
@@ -1827,7 +1980,41 @@ const handleExportPDF = async () => {
     setResetLoading(false);
   };
   return (
-    <div className="min-h-screen min-w-0 bg-slate-50/60 px-2 py-3 sm:px-4 sm:py-4 lg:px-6">
+    <>
+    {isExportingPDF && (
+      <div
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        aria-labelledby="pdf-export-title"
+      >
+        <div className="w-full max-w-md overflow-hidden rounded-2xl border border-white/30 bg-white shadow-2xl shadow-slate-950/30">
+          <div className="h-1.5 overflow-hidden bg-blue-100">
+            <div className="h-full w-1/3 animate-[pdf-export-progress_1.4s_ease-in-out_infinite] rounded-full bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600" />
+          </div>
+          <div className="flex items-center gap-4 p-5 sm:p-6">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+              <span className="h-6 w-6 animate-spin rounded-full border-[3px] border-indigo-200 border-t-indigo-700" />
+            </span>
+            <div className="min-w-0">
+              <h2 id="pdf-export-title" className="text-base font-extrabold text-slate-900 sm:text-lg">
+                Preparing your PDF
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                Creating the full spreadsheet and position board. Please keep this page open.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
+    <div
+      className="min-h-screen min-w-0 bg-slate-50/60 px-2 py-3 sm:px-4 sm:py-4 lg:px-6"
+      inert={isExportingPDF ? "" : undefined}
+      aria-hidden={isExportingPDF ? "true" : undefined}
+      aria-busy={isExportingPDF}
+    >
       {dataError && <div role="alert" className="m-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">{dataError}</div>}
       {/* Online/Offline Status Indicator */}
       <div className="mb-4 flex items-center">
@@ -1946,6 +2133,7 @@ const handleExportPDF = async () => {
       )}
       <style>{`
         @keyframes spreadsheet-progress { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }
+        @keyframes pdf-export-progress { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }
         #printable-table .spreadsheet-scroll-area {
           width: 100%;
           max-width: 100%;
@@ -2060,15 +2248,28 @@ const handleExportPDF = async () => {
           box-shadow: 0 0 0 3px rgb(59 130 246 / 18%);
         }
       `}</style>
-      {!loading && selectedClass && students.length > 0 && (
-        <StudentPositionBoard
-          students={students}
-          results={editResults}
-          statuses={resultStatusMap}
-          className={selectedClass}
-          academicYear={selectedAcademicYear}
-          term={selectedTerm}
+      {!loading && selectedClass && (
+        <SpreadsheetExportHeader
+          classLabel={selectedClass}
+          academicYear={selectedAcademicYear || ACADEMIC_SESSION}
+          academicSession={ACADEMIC_SESSION}
+          term={selectedTerm ? `${selectedTerm.charAt(0).toUpperCase()}${selectedTerm.slice(1)} Term` : ""}
+          nextTermBegins={NEXT_TERM_BEGINS}
+          studentCount={students.length}
+          subjectCount={subjectsOrder.length}
         />
+      )}
+      {!loading && selectedClass && students.length > 0 && (
+        <div id="spreadsheet-position-board">
+          <StudentPositionBoard
+            students={students}
+            results={editResults}
+            statuses={resultStatusMap}
+            className={selectedClass}
+            academicYear={selectedAcademicYear}
+            term={selectedTerm}
+          />
+        </div>
       )}
       {!loading && selectedClass && (
   <div id="printable-table" className="mt-4 min-w-0 max-w-full">
@@ -2801,6 +3002,7 @@ const handleExportPDF = async () => {
 )}
 
     </div>
+    </>
   );
 };
 

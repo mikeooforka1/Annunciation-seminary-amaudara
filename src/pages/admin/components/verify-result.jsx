@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ResultsTable from '../../results-analytics-portal/components/ResultsTable';
 import StudentPositionBoard from '../../../components/StudentPositionBoard';
@@ -95,9 +95,14 @@ async function updateAllPositions(className, term, positionsMap, academicYear) {
   });
 }
 
-const VerifyResult = ({ currentAcademicYear = '' }) => {
+const VerifyResult = ({
+  initialClass = null,
+  initialTerm = '',
+  initialAcademicYear = '',
+  currentAcademicYear = ''
+}) => {
   const navigate = useNavigate();
-  const [selectedClass, setSelectedClass] = useState(null);
+  const [selectedClass, setSelectedClass] = useState(initialClass || null);
   const [students, setStudents] = useState([]);
   const [editResults, setEditResults] = useState({});
   const [verifiedStudents, setVerifiedStudents] = useState({});
@@ -106,7 +111,7 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
   const [loading, setLoading] = useState(false);
   const [loadingStage, setLoadingStage] = useState('');
   const [allVerified, setAllVerified] = useState(false);
-  const [selectedTerm, setSelectedTerm] = useState('');
+  const [selectedTerm, setSelectedTerm] = useState(initialTerm || '');
   const [adminId, setAdminId] = useState('');
   const [message, setMessage] = useState('');
   const [reviewLoading, setReviewLoading] = useState(false);
@@ -117,7 +122,8 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
   const [classListLoading, setClassListLoading] = useState(true);
   const [classListError, setClassListError] = useState('');
   const [availableAcademicYears, setAvailableAcademicYears] = useState([]);
-  const [selectedAcademicYear, setSelectedAcademicYear] = useState('');
+  const [selectedAcademicYear, setSelectedAcademicYear] = useState(initialAcademicYear || '');
+  const preserveInitialAcademicYear = useRef(Boolean(initialClass && initialTerm && initialAcademicYear));
   const getHistoricalClassName = studentId => students.find(student => String(student._id) === String(studentId))?.className || selectedClass || '';
   const [confirmRemoveSubject, setConfirmRemoveSubject] = useState(null); // subject name to confirm
   const [studentTokenInput, setStudentTokenInput] = useState('');
@@ -197,15 +203,19 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
     return () => controller.abort();
   }, [API_BASE_URL]);
 
-  // Reset the selection so the first results request retrieves ALL stored
-  // academic years. The year list is then discovered from the returned result
-  // records, as in the earlier working implementation.
+  // Reset the year for new class/term selections, while preserving it when
+  // returning from the spreadsheet to the same verification view.
   useEffect(() => {
-    setSelectedAcademicYear('');
-    setAvailableAcademicYears(currentAcademicYear ? [currentAcademicYear] : []);
+    const restoringSelection = preserveInitialAcademicYear.current;
+    preserveInitialAcademicYear.current = false;
+    if (!restoringSelection) setSelectedAcademicYear('');
+    setAvailableAcademicYears([...new Set([
+      currentAcademicYear,
+      restoringSelection ? initialAcademicYear : ''
+    ].filter(Boolean))]);
     setEditResults({});
     setVerifiedStudents({});
-  }, [selectedClass, selectedTerm, currentAcademicYear]);
+  }, [selectedClass, selectedTerm]);
 
   // Supplement result-based year discovery with the backend year index.
   // Do not select a year here: the first pushed-results request must remain
@@ -383,10 +393,8 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
             ? `${positionMap[studentId]}${positionMap[studentId] === 1 ? 'st' : positionMap[studentId] === 2 ? 'nd' : positionMap[studentId] === 3 ? 'rd' : 'th'}`
             : '';
           // Only update if not manually set
-          if (
-            !updated[studentId]?.manualPosition // You can set this flag when admin manually edits position
-          ) {
-            const currentStudent = updated[studentId] || {};
+          const currentStudent = updated[studentId] || {};
+          if (!currentStudent.manualPosition) {
             const nextStudent = {
               ...currentStudent,
               average: autoAverage,
@@ -402,8 +410,20 @@ const VerifyResult = ({ currentAcademicYear = '' }) => {
               nextStudent.promoted = getPromotionStatus(nextStudent.overallScore);
               nextStudent.cumulativePosition = cumulativePositionMap[studentId] || '';
             }
-            updated[studentId] = nextStudent;
-            changed = true;
+            const thirdTermValuesChanged = selectedTerm.toLowerCase() === 'third' && (
+              currentStudent.thirdTermCumulative !== nextStudent.thirdTermCumulative ||
+              currentStudent.overallScore !== nextStudent.overallScore ||
+              currentStudent.promoted !== nextStudent.promoted ||
+              currentStudent.cumulativePosition !== nextStudent.cumulativePosition
+            );
+            if (
+              currentStudent.average !== nextStudent.average ||
+              currentStudent.position !== nextStudent.position ||
+              thirdTermValuesChanged
+            ) {
+              updated[studentId] = nextStudent;
+              changed = true;
+            }
           }
         });
         return changed ? updated : prev;
@@ -1192,12 +1212,14 @@ for (const student of students) {
       return !result || !result.subjects || result.subjects.length === 0;
     })
     .map(student => student.name);
+  const linkedStudents = students.filter(student => student.userLinked !== false);
+  const historicalStudents = students.filter(student => student.userLinked === false);
   return (
-    <div>
-      <h2 className="text-xl font-bold mb-4">Verify Results</h2>
+    <div className="min-w-0 w-full">
+      <h2 className="mb-4 text-lg font-bold sm:text-xl">Verify Results</h2>
       {/* Display message bar */}
       {message && (
-        <div className="mb-4 p-2 rounded bg-red-100 text-red-700 font-semibold text-center">
+        <div className="mb-4 break-words rounded bg-red-100 p-3 text-center text-sm font-semibold text-red-700 sm:p-2 sm:text-base">
           {message}
         </div>
       )}
@@ -1213,15 +1235,15 @@ for (const student of students) {
         </div>
       )}
       {!selectedClass && !classListLoading && classList.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-8">
+        <div className="mb-8 grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {classList.map(cls => (
             <div
               key={cls.id}
-              className="bg-primary/10 border border-primary rounded-lg shadow hover:shadow-lg transition cursor-pointer flex flex-col items-center justify-center p-6"
+              className="flex min-h-28 min-w-0 cursor-pointer flex-col items-center justify-center rounded-xl border border-primary bg-primary/10 p-4 text-center shadow-sm transition hover:shadow-lg sm:min-h-32 sm:p-6"
               onClick={() => setSelectedClass(cls.id)}
             >
-              <span className="font-heading font-bold text-lg text-primary mb-2">{cls.name}</span>
-              <span className="text-sm text-muted-foreground text-center">Click to verify results for {cls.name}</span>
+              <span className="mb-2 break-words font-heading text-base font-bold text-primary sm:text-lg">{cls.name}</span>
+              <span className="text-xs text-muted-foreground sm:text-sm">Click to verify results for {cls.name}</span>
             </div>
           ))}
         </div>
@@ -1232,14 +1254,14 @@ for (const student of students) {
           <div className="h-1.5 overflow-hidden bg-muted">
             <div className="h-full w-1/3 animate-[verify-progress_1.5s_ease-in-out_infinite] rounded-full bg-primary" />
           </div>
-          <div className="p-6 sm:p-8">
+          <div className="p-4 sm:p-8">
             <div className="flex flex-col items-center text-center">
               <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
                 <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary" />
               </div>
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Results workspace</p>
-              <h3 className="mt-2 text-xl font-bold text-foreground">{loadingStage || 'Fetching academic results'}</h3>
-              <p className="mt-2 max-w-lg text-sm text-muted-foreground">
+              <h3 className="mt-2 break-words text-lg font-bold text-foreground sm:text-xl">{loadingStage || 'Fetching academic results'}</h3>
+              <p className="mt-2 max-w-lg break-words text-sm text-muted-foreground">
                 Loading {selectedClass?.toUpperCase() || 'class'}{selectedAcademicYear ? ` · ${selectedAcademicYear}` : ''}{selectedTerm ? ` · ${selectedTerm} term` : ''}. Please wait while records are organized.
               </p>
             </div>
@@ -1260,9 +1282,9 @@ for (const student of students) {
       <style>{`@keyframes verify-progress { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }`}</style>
 
       {selectedClass && (
-        <div className="mb-4">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <button
-            className="mb-4 px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+            className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80 sm:w-auto"
             onClick={() => {
               setSelectedClass(null);
               setSelectedTerm('');
@@ -1277,25 +1299,27 @@ for (const student of students) {
             Back to Class List
           </button>
 
-          <label className="font-semibold mr-2">Select Term:</label>
-          <select
-            value={selectedTerm}
-            onChange={e => setSelectedTerm(e.target.value)}
-            className="border rounded px-2 py-1"
-          >
-            <option value="">-- Select Term --</option>
-            <option value="first">First Term</option>
-            <option value="second">Second Term</option>
-            <option value="third">Third Term</option>
-          </select>
+          <div className="flex w-full flex-col gap-1 sm:w-auto sm:flex-row sm:items-center sm:gap-2">
+            <label className="font-semibold">Select Term:</label>
+            <select
+              value={selectedTerm}
+              onChange={e => setSelectedTerm(e.target.value)}
+              className="w-full rounded border border-border bg-background px-3 py-2 sm:w-auto"
+            >
+              <option value="">-- Select Term --</option>
+              <option value="first">First Term</option>
+              <option value="second">Second Term</option>
+              <option value="third">Third Term</option>
+            </select>
+          </div>
           {selectedTerm && availableAcademicYears.length > 0 && (
-            <span className="ml-3 inline-flex flex-wrap items-center gap-2">
+            <span className="flex w-full flex-col gap-1 sm:ml-auto sm:w-auto sm:flex-row sm:items-center sm:gap-2">
               <label htmlFor="verify-academic-year" className="font-semibold">Academic Year:</label>
               <select
                 id="verify-academic-year"
                 value={selectedAcademicYear}
                 onChange={e => setSelectedAcademicYear(e.target.value)}
-                className="min-w-[150px] rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-primary sm:w-auto sm:min-w-[150px]"
               >
                 {availableAcademicYears.map(year => (
                   <option key={year} value={year}>{year}</option>
@@ -1307,18 +1331,18 @@ for (const student of students) {
       )}
 
       {selectedClass && selectedTerm && students.length === 0 && !loading && (
-        <p className="text-center text-muted-foreground mt-4">No students were found for that term.</p>
+        <p className="mt-4 rounded-lg border border-border bg-muted/20 p-4 text-center text-sm text-muted-foreground sm:text-base">No students were found for that term.</p>
       )}
 
       {selectedClass && selectedTerm && students.length > 0 && (
-        <div className="flex flex-col items-end mb-4">
+        <div className="mb-4 flex flex-col items-stretch gap-2 sm:items-end">
           {incompleteStudents.length > 0 && (
-            <div className="mb-2 text-warning font-semibold text-right">
+            <div className="break-words text-left font-semibold text-warning sm:text-right">
               Incomplete results for: {incompleteStudents.join(', ')}
             </div>
           )}
           <button
-            className="px-4 py-2 bg-info text-white rounded hover:bg-info/80 transition"
+            className="w-full rounded bg-info px-4 py-2 text-white transition hover:bg-info/80 sm:w-auto"
             onClick={handleReviewAllClick}
             disabled={
               reviewLoading ||
@@ -1341,22 +1365,22 @@ for (const student of students) {
       )}
       {selectedClass && selectedTerm && students.length > 0 && (
         <div>
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-lg font-semibold">
-              Students in {classList.find(c => c.id === selectedClass)?.name}
+          <div className="mb-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <h3 className="min-w-0 break-words text-base font-semibold sm:text-lg">
+              Linked student records in {classList.find(c => c.id === selectedClass)?.name}
               {students[0]?.className && students[0].className.toLowerCase() !== String(selectedClass).toLowerCase() && (
                 <span className="ml-2 text-sm font-normal text-gray-500">(historical class: {students[0].className.toUpperCase()})</span>
               )}
             </h3>
          
 <button
-  className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/80 transition"
+  className="w-full shrink-0 rounded bg-primary px-4 py-2 text-white transition hover:bg-primary/80 sm:w-auto"
   onClick={() => navigate('/admin/spreadsheet', {
     state: {
       selectedClass,
       selectedTerm,
       selectedAcademicYear,
-      students,
+      students: linkedStudents,
       editResults, // pass the processed results object
       verifiedStudents
     }
@@ -1366,81 +1390,190 @@ for (const student of students) {
 </button>
           </div>
           <p className="mb-3 text-sm text-muted-foreground">
-            {students.length} historical result record(s) in this class/year/term
-            {students.some(student => !student.userLinked)
-              ? ` · ${students.filter(student => !student.userLinked).length} record(s) have no matching current student account`
+            {linkedStudents.length} student record(s) with linked accounts in this class/year/term
+            {historicalStudents.length > 0
+              ? ` · ${historicalStudents.length} unlinked historical record(s) listed separately below`
               : ''}
           </p>
-          <StudentPositionBoard
-            students={students}
-            results={editResults}
-            statuses={verifiedStudents}
-            className={classList.find(c => c.id === selectedClass)?.name || students[0]?.className || selectedClass}
-            academicYear={selectedAcademicYear}
-            term={selectedTerm}
-          />
-          <table className="w-full border border-border rounded mb-4">
-            <thead>
-              <tr>
-                <th className="px-2 py-2 border-r border-border">Name</th>
-                <th className="px-2 py-2 border-r border-border">View Result</th>
-                <th className="px-2 py-2">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {students.map(student => (
-                <tr key={student._id}>
-                  <td className="px-2 py-2 border-r border-border">
-                    <span className="font-bold text-lg text-primary">{student.name}</span>
-                    {!student.userLinked && (
-                      <span className="ml-2 text-xs font-semibold text-warning">Historical account not linked</span>
-                    )}
-                  </td>
-                  <td className="px-2 py-2 border-r border-border">
+          {linkedStudents.length > 0 ? (
+            <>
+              <StudentPositionBoard
+                students={linkedStudents}
+                results={editResults}
+                statuses={verifiedStudents}
+                className={classList.find(c => c.id === selectedClass)?.name || students[0]?.className || selectedClass}
+                academicYear={selectedAcademicYear}
+                term={selectedTerm}
+              />
+              <div className="mb-4 space-y-3 md:hidden">
+                {linkedStudents.map(student => (
+                  <div key={student._id} className="rounded-xl border border-border bg-card p-3 shadow-sm">
+                    <div className="flex min-w-0 items-start justify-between gap-3">
+                      <span className="min-w-0 break-words font-bold text-primary">{student.name}</span>
+                      {verifiedStudents[student._id] === 'verified' ? (
+                        <span className="shrink-0 text-xs font-semibold text-success">Verified</span>
+                      ) : verifiedStudents[student._id] === 'reviewed' ? (
+                        <span className="shrink-0 text-xs font-semibold text-info">Reviewed</span>
+                      ) : (
+                        <span className="shrink-0 text-xs font-semibold text-warning">Pending</span>
+                      )}
+                    </div>
                     <button
-                      className="px-3 py-1 bg-accent text-white rounded hover:bg-accent/80 transition"
+                      className="mt-3 w-full rounded bg-accent px-3 py-2 text-white transition hover:bg-accent/80"
                       onClick={() => setViewingStudent(student._id)}
                     >
                       View Result
                     </button>
-                  </td>
-                  <td className="px-2 py-2">
-                    {/* Status bar in table */}
-                    {verifiedStudents[student._id] === 'verified' ? (
-                      <span className="text-success font-semibold">Verified</span>
-                    ) : verifiedStudents[student._id] === 'reviewed' ? (
-                      <span className="text-info font-semibold">Reviewed</span>
-                    ) : (
-                      <span className="text-warning font-semibold">Pending</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                ))}
+              </div>
+              <div className="mb-4 hidden max-w-full overflow-x-auto rounded-xl border border-border md:block">
+              <table className="w-full min-w-[620px]">
+                <thead>
+                  <tr>
+                    <th className="px-2 py-2 border-r border-border">Name</th>
+                    <th className="px-2 py-2 border-r border-border">View Result</th>
+                    <th className="px-2 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {linkedStudents.map(student => (
+                    <tr key={student._id}>
+                      <td className="px-2 py-2 border-r border-border">
+                        <span className="font-bold text-lg text-primary">{student.name}</span>
+                      </td>
+                      <td className="px-2 py-2 border-r border-border">
+                        <button
+                          className="px-3 py-1 bg-accent text-white rounded hover:bg-accent/80 transition"
+                          onClick={() => setViewingStudent(student._id)}
+                        >
+                          View Result
+                        </button>
+                      </td>
+                      <td className="px-2 py-2">
+                        {verifiedStudents[student._id] === 'verified' ? (
+                          <span className="text-success font-semibold">Verified</span>
+                        ) : verifiedStudents[student._id] === 'reviewed' ? (
+                          <span className="text-info font-semibold">Reviewed</span>
+                        ) : (
+                          <span className="text-warning font-semibold">Pending</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </div>
+            </>
+          ) : (
+            <p className="mb-4 rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+              No current student accounts are linked to this class and term.
+            </p>
+          )}
+
+          {historicalStudents.length > 0 && (
+            <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50/60 p-3 sm:p-4">
+              <div className="mb-3">
+                <h3 className="font-semibold text-amber-950">
+                  Unlinked historical records ({historicalStudents.length})
+                </h3>
+                <p className="mt-1 text-sm text-amber-900/80">
+                  These results are retained for review, but no current student account is linked.
+                </p>
+              </div>
+              <div className="space-y-2 md:hidden">
+                {historicalStudents.map(student => (
+                  <div key={student._id} className="rounded-lg border border-amber-200 bg-white p-3">
+                    <p className="break-words font-medium text-foreground">
+                      {student.name?.startsWith('Name unavailable')
+                        ? `Historical student · ${String(student._id).slice(-6)}`
+                        : student.name}
+                    </p>
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      {verifiedStudents[student._id] === 'verified' ? (
+                        <span className="text-xs font-semibold text-success">Verified</span>
+                      ) : verifiedStudents[student._id] === 'reviewed' ? (
+                        <span className="text-xs font-semibold text-info">Reviewed</span>
+                      ) : (
+                        <span className="text-xs font-semibold text-warning">Pending</span>
+                      )}
+                      <button
+                        className="rounded bg-accent px-3 py-2 text-white transition hover:bg-accent/80"
+                        onClick={() => setViewingStudent(student._id)}
+                      >
+                        View Result
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto rounded-lg border border-amber-200 bg-white md:block">
+                <table className="w-full min-w-[560px]">
+                  <thead>
+                    <tr className="border-b border-amber-200 text-left text-sm text-amber-950">
+                      <th className="px-3 py-2">Historical record</th>
+                      <th className="px-3 py-2">View result</th>
+                      <th className="px-3 py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {historicalStudents.map(student => (
+                      <tr key={student._id} className="border-b border-amber-100 last:border-b-0">
+                        <td className="px-3 py-2">
+                          <span className="font-medium text-foreground">
+                            {student.name?.startsWith('Name unavailable')
+                              ? `Historical student · ${String(student._id).slice(-6)}`
+                              : student.name}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2">
+                          <button
+                            className="rounded bg-accent px-3 py-1 text-white transition hover:bg-accent/80"
+                            onClick={() => setViewingStudent(student._id)}
+                          >
+                            View Result
+                          </button>
+                        </td>
+                        <td className="px-3 py-2">
+                          {verifiedStudents[student._id] === 'verified' ? (
+                            <span className="font-semibold text-success">Verified</span>
+                          ) : verifiedStudents[student._id] === 'reviewed' ? (
+                            <span className="font-semibold text-info">Reviewed</span>
+                          ) : (
+                            <span className="font-semibold text-warning">Pending</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           {viewingStudent && (
-            <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50">
-              <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-3xl relative overflow-y-auto max-h-[90vh]">
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-2 sm:p-4">
+              <div className="relative max-h-[calc(100dvh-1rem)] w-full max-w-3xl overflow-y-auto overscroll-contain rounded-lg bg-white p-3 shadow-lg sm:max-h-[90vh] sm:p-6">
                 <button
-                  className="absolute top-2 right-2 text-lg"
+                  aria-label="Close result preview"
+                  className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full text-lg"
                   onClick={() => setViewingStudent(null)}
                 >
                   &times;
                 </button>
                 {/* Header Section */}
                 <div className="mb-4">
-                  <h4 className="font-bold text-lg mb-1">Preview & Modify Result</h4>
-                  <div className="flex flex-wrap gap-4 text-sm text-muted-foreground items-center">
-                    <span><b>Name:</b> {students.find(s => s._id === viewingStudent)?.name || 'N/A'}</span>
+                  <h4 className="mb-1 break-words pr-10 text-base font-bold sm:text-lg">Preview & Modify Result</h4>
+                  <div className="flex flex-wrap items-start gap-x-4 gap-y-2 text-xs text-muted-foreground sm:text-sm">
+                    <span className="min-w-0 max-w-full break-words"><b>Name:</b> {students.find(s => s._id === viewingStudent)?.name || 'N/A'}</span>
                     <span><b>Class:</b> {classList.find(c => c.id === selectedClass)?.name || 'N/A'}</span>
                     <span><b>Term:</b> {selectedTerm ? selectedTerm.charAt(0).toUpperCase() + selectedTerm.slice(1) + ' Term' : 'N/A'}</span>
                     {/* --- Position Field --- */}
-                    <span>
-                      <b>Position:</b>{" "}
+                    <span className="inline-flex flex-wrap items-center gap-1">
+                      <b>Position:</b>
                       <input
                         type="text"
-                        className="border rounded px-2 py-1 w-24 ml-2"
+                        className="w-20 rounded border border-border px-2 py-1 sm:w-24"
                         value={editResults[viewingStudent]?.position ?? ''}
                         onChange={e =>
                           setEditResults(prev => ({
@@ -1456,8 +1589,8 @@ for (const student of students) {
                       />
                     </span>
                     {/* --- Average Field (moved here) --- */}
-                    <span>
-                      <b>Average:</b>{" "}
+                    <span className="inline-flex flex-wrap items-center gap-1">
+                      <b>Average:</b>
                       {(() => {
                         const manualAverage = editResults[viewingStudent]?.average;
                         const subjectTotals = editResults[viewingStudent]?.subjects?.map(subject => {
@@ -1480,7 +1613,7 @@ for (const student of students) {
                           <input
                             type="number"
                             step="0.1"
-                            className="border rounded px-2 py-1 w-24 ml-2"
+                            className="w-20 rounded border border-border px-2 py-1 sm:w-24"
                             value={displayAverage}
                             onChange={e =>
                               handleResultChange(viewingStudent, 'average', e.target.value)
@@ -1496,13 +1629,14 @@ for (const student of students) {
                 {!editResults[viewingStudent] ||
                   !editResults[viewingStudent].subjects ||
                   editResults[viewingStudent].subjects.length === 0 ? (
-                  <div className="text-center py-8 text-lg text-muted-foreground">
+                  <div className="py-8 text-center text-base text-muted-foreground sm:text-lg">
                     No result has been pushed by the teacher.
                   </div>
                 ) : (
                   <>
                     {/* Results Table */}
-                    <table className="min-w-full border border-border rounded mb-4">
+                    <div className="mb-4 max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-border touch-pan-x">
+                    <table className="min-w-[700px] border-collapse">
                       <thead>
                         <tr>
                           <th className="px-2 py-2 border-r border-border text-center">Subject</th>
@@ -1637,6 +1771,7 @@ for (const student of students) {
                         })}
                       </tbody>
                     </table>
+                    </div>
 
                     {/* Cumulative Scores and Promotion - Third Term Only */}
                     {isThirdTerm && (
@@ -1731,8 +1866,8 @@ for (const student of students) {
                     {/* Key Rating Section */}
                     <div className="key-rating-section mb-4">
                       <h3 className="font-bold text-lg mb-2 text-center">Key Rating</h3>
-                      <div className="overflow-x-auto">
-                        <table className="min-w-full border border-gray-300 rounded-lg mb-4">
+                      <div className="max-w-full overflow-x-auto overscroll-x-contain touch-pan-x">
+                      <table className="min-w-[900px] border border-gray-300 rounded-lg mb-4">
                           <thead>
                             <tr className="bg-gray-100">
                               {[
@@ -1778,8 +1913,8 @@ for (const student of students) {
                     </div>
 
                     {/* Comments Section */}
-                    <div className="comments-section flex flex-col md:flex-row gap-4 justify-between mt-4">
-                      <div className="flex-1">
+                    <div className="comments-section mt-4 flex flex-col justify-between gap-4 lg:flex-row">
+                      <div className="min-w-0 flex-1">
                         <label className="font-semibold">Deans Remark:</label>
                         <textarea
                           className="border rounded px-2 py-1 w-full"
@@ -1795,7 +1930,7 @@ for (const student of students) {
                           placeholder="Deans Remark"
                         />
                       </div>
-                      <div className="flex-1 flex flex-col items-center justify-center">
+                      <div className="flex min-w-0 flex-1 flex-col items-center justify-center">
                         <label className="font-semibold">Rector's Signature:</label>
                         <div className="flex items-center mt-2 justify-center">
                           <img
@@ -1806,7 +1941,7 @@ for (const student of students) {
                           />
                         </div>
                       </div>
-                      <div className="flex-1 mt-4 md:mt-0">
+                      <div className="mt-4 min-w-0 flex-1 lg:mt-0">
                         <label className="font-semibold">Rectors Remark:</label>
                         <textarea
                           className="border rounded px-2 py-1 w-full"
@@ -1825,7 +1960,7 @@ for (const student of students) {
                     </div>
 
                     {/* Meta Fields Section */}
-                    <div className="meta-fields-section grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
+                    <div className="meta-fields-section mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                       <div>
                         <label className="font-semibold">Academic Session:</label>
                         <input
@@ -1852,16 +1987,16 @@ for (const student of students) {
                     </div>
 
                     {/* Review Button for Individual Student */}
-                    <div className="flex justify-end mt-6 gap-2">
+                    <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                       <button
-                        className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/80 transition"
+                        className="w-full rounded bg-primary px-4 py-2 text-white transition hover:bg-primary/80 sm:w-auto"
                         onClick={() => handleSaveChanges(viewingStudent)}
                         disabled={verifiedStudents[viewingStudent] === 'verified' || saveLoading}
                       >
                         {saveLoading ? 'Saving...' : 'Save Changes'}
                       </button>
                       <button
-                        className="px-4 py-2 bg-success text-white rounded hover:bg-success/80 transition"
+                        className="w-full rounded bg-success px-4 py-2 text-white transition hover:bg-success/80 sm:w-auto"
                         onClick={() => handleReviewStudent(viewingStudent)}
                         disabled={verifiedStudents[viewingStudent] === 'reviewed' || verifiedStudents[viewingStudent] === 'verified' || reviewLoading}
                       >
@@ -1877,16 +2012,16 @@ for (const student of students) {
 
                     {/* Verification Token Input for Individual Student */}
                     {verifiedStudents[viewingStudent] === 'reviewed' && (
-                      <div className="flex flex-col sm:flex-row gap-2 items-center mt-6">
+                      <div className="mt-6 flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
                         <input
                           type="text"
                           placeholder="Enter verification token"
                           value={studentTokenInput}
                           onChange={e => setStudentTokenInput(e.target.value)}
-                          className="border border-border rounded px-2 py-1"
+                          className="w-full rounded border border-border px-3 py-2 sm:w-auto"
                         />
                         <button
-                          className="px-4 py-2 bg-success text-white rounded hover:bg-success/80 transition"
+                          className="w-full rounded bg-success px-4 py-2 text-white transition hover:bg-success/80 sm:w-auto"
                           onClick={async () => {
                             setStudentVerificationLoading(true);
                             // Call backend to verify this student's result
@@ -1935,8 +2070,8 @@ for (const student of students) {
 
           {/* After all students verified, show token input */}
           {allVerified && (
-            <div className="flex flex-col sm:flex-row gap-2 items-center mt-6">
-              <div className="mb-2 text-success font-semibold">
+            <div className="mt-6 flex flex-col items-stretch gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center sm:p-4">
+              <div className="text-sm font-semibold text-success sm:mb-0">
                 All students reviewed! Please enter the token to push results.
               </div>
               <input
@@ -1944,10 +2079,10 @@ for (const student of students) {
                 placeholder="Enter verification token"
                 value={tokenInput}
                 onChange={e => setTokenInput(e.target.value)}
-                className="border border-border rounded px-2 py-1"
+                className="w-full rounded border border-border px-3 py-2 sm:w-auto"
               />
               <button
-                className="px-4 py-2 bg-success text-white rounded hover:bg-success/80 transition"
+                className="w-full rounded bg-success px-4 py-2 text-white transition hover:bg-success/80 sm:w-auto"
                 onClick={handleClassVerification}
                 disabled={!tokenInput || classVerificationLoading}
               >
@@ -1960,8 +2095,8 @@ for (const student of students) {
 
       {/* Confirmation Modal for Subject Removal */}
       {confirmRemoveSubject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
             <h3 className="font-bold text-lg mb-4">Remove Subject</h3>
             <p className="mb-4">
               Are you sure you want to <span className="font-semibold text-red-600">remove</span> the subject <br />
@@ -1970,19 +2105,19 @@ for (const student of students) {
             </p>
             <div className="flex flex-col gap-2 mt-6">
               <button
-                className="px-4 py-2 bg-danger text-white rounded hover:bg-danger/80 transition"
+                className="w-full rounded bg-danger px-4 py-2 text-white transition hover:bg-danger/80"
                 onClick={() => setShowDeleteConfirmModal({ type: 'individual', subject: confirmRemoveSubject })}
               >
                 Remove for This Student Only
               </button>
               <button
-                className="px-4 py-2 bg-warning text-white rounded hover:bg-warning/80 transition"
+                className="w-full rounded bg-warning px-4 py-2 text-white transition hover:bg-warning/80"
                 onClick={() => setShowDeleteConfirmModal({ type: 'all', subject: confirmRemoveSubject })}
               >
                 Remove for All Students
               </button>
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80"
                 onClick={() => setConfirmRemoveSubject(null)}
               >
                 Cancel
@@ -1994,9 +2129,9 @@ for (const student of students) {
 
       {/* Additional Confirmation Modal for Individual or General Delete */}
       {showDeleteConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
-            <h3 className="font-bold text-lg mb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
+            <h3 className="mb-4 break-words text-lg font-bold">
               {showDeleteConfirmModal.type === 'individual'
                 ? 'Confirm Individual Subject Removal'
                 : 'Confirm General Subject Removal'}
@@ -2011,9 +2146,9 @@ for (const student of students) {
                 : 'for all students'}
               ?
             </p>
-            <div className="flex justify-center gap-4 mt-6">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
               <button
-                className={`px-4 py-2 ${showDeleteConfirmModal.type === 'individual' ? 'bg-danger' : 'bg-warning'} text-white rounded hover:opacity-90 transition`}
+                className={`w-full rounded px-4 py-2 text-white transition hover:opacity-90 sm:w-auto ${showDeleteConfirmModal.type === 'individual' ? 'bg-danger' : 'bg-warning'}`}
                 onClick={async () => {
                   await handleRemoveSubject(
                     showDeleteConfirmModal.subject,
@@ -2026,7 +2161,7 @@ for (const student of students) {
                 Yes, Remove
               </button>
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80 sm:w-auto"
                 onClick={() => setShowDeleteConfirmModal(null)}
               >
                 Cancel
@@ -2038,16 +2173,16 @@ for (const student of students) {
 
       {/* Confirmation Modal for Editing Verified Result */}
       {showEditConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
-            <h3 className="font-bold text-lg mb-4">Modify Verified Result?</h3>
-            <p className="mb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
+            <h3 className="mb-4 break-words text-lg font-bold">Modify Verified Result?</h3>
+            <p className="mb-4 break-words">
               This student's result is already <span className="text-success font-semibold">verified</span>.<br />
               Are you sure you want to modify it? This will set the result back to <span className="text-warning font-semibold">pending</span>.
             </p>
-            <div className="flex justify-center gap-4 mt-6">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
               <button
-                className="px-4 py-2 bg-danger text-white rounded hover:bg-danger/80 transition"
+                className="w-full rounded bg-danger px-4 py-2 text-white transition hover:bg-danger/80 sm:w-auto"
                 onClick={() => {
                   setShowEditConfirmModal(false);
                   if (pendingEditAction) pendingEditAction();
@@ -2057,7 +2192,7 @@ for (const student of students) {
                 Yes, Modify
               </button>
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80 sm:w-auto"
                 onClick={() => {
                   setShowEditConfirmModal(false);
                   setPendingEditAction(null);
@@ -2071,10 +2206,10 @@ for (const student of students) {
       )}
       {/* Review All Confirmation Modal */}
       {showReviewAllConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
-            <h3 className="font-bold text-lg mb-4">Confirm Review All Students</h3>
-            <p className="mb-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
+            <h3 className="mb-4 break-words text-lg font-bold">Confirm Review All Students</h3>
+            <p className="mb-6 break-words">
               Are you sure you want to mark all students as reviewed? This action cannot be undone.
             </p>
             {reviewLoading && (
@@ -2091,9 +2226,9 @@ for (const student of students) {
                 </div>
               </div>
             )}
-            <div className="flex justify-center gap-4 mt-6">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
               <button
-                className="px-4 py-2 bg-info text-white rounded hover:bg-info/80 transition"
+                className="w-full rounded bg-info px-4 py-2 text-white transition hover:bg-info/80 sm:w-auto"
                 onClick={async () => {
                   await handleReviewAllStudents();
                 }}
@@ -2102,7 +2237,7 @@ for (const student of students) {
                 {reviewLoading ? 'Reviewing...' : 'Yes, Review All'}
               </button>
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80 sm:w-auto"
                 onClick={() => setShowReviewAllConfirmModal(false)}
                 disabled={reviewLoading}
               >

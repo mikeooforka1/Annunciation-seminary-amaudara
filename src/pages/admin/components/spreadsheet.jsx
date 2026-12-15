@@ -34,6 +34,8 @@ async function readListResponse(response, keys, label) {
 }
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || "";
+const ACADEMIC_SESSION = "2026/2027";
+const NEXT_TERM_BEGINS = "13/1/2027";
 
 const clampCumulativeScore = value => {
   if (value === '') return '';
@@ -405,12 +407,14 @@ const Spreadsheet = () => {
       location.state?.editResults &&
       location.state?.verifiedStudents
     ) {
+      const currentStudents = location.state.students.filter(student => student.userLinked !== false);
+
       // Use pre-loaded data from verify page
-      setStudents(location.state.students);
+      setStudents(currentStudents);
 
       const allSubjectsOrdered = [];
       const allSubjectsSet = new Set();
-      location.state.students.forEach(student => {
+      currentStudents.forEach(student => {
         const studentSubjects = location.state.editResults[student._id]?.subjects || [];
         studentSubjects.forEach(subject => {
           if (!allSubjectsSet.has(subject)) {
@@ -451,7 +455,7 @@ const Spreadsheet = () => {
       setSubjectsOrder(finalSubjectsOrder);
 
       const fixedEditResults = {};
-      location.state.students.forEach(student => {
+      currentStudents.forEach(student => {
         const result = location.state.editResults[student._id] || {};
         fixedEditResults[student._id] = {};
 
@@ -850,28 +854,156 @@ const Spreadsheet = () => {
 // Add this function inside the Spreadsheet component
 const handleExportPDF = async () => {
   setIsExportingPDF(true);
+  const savedStyles = new Map();
+  const setTemporaryStyles = (element, styles) => {
+    if (!savedStyles.has(element)) savedStyles.set(element, element.getAttribute("style"));
+    Object.assign(element.style, styles);
+  };
+
   try {
-    const response = await fetch(`${API_BASE_URL}/api/results/export-results-pdf`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        className: selectedClass,
-        term: selectedTerm,
-        studentIds: students.map(s => s._id)
-      })
+    const printArea = document.getElementById("printable-table");
+    const table = printArea?.querySelector(".results-table");
+    const scrollArea = printArea?.querySelector(".spreadsheet-scroll-area");
+    const tableFrame = scrollArea?.parentElement;
+    const tableHead = table?.querySelector("thead");
+    const tableBody = table?.querySelector("tbody");
+    if (!printArea || !table || !scrollArea || !tableFrame || !tableHead || !tableBody) {
+      throw new Error("The spreadsheet is not ready to export.");
+    }
+
+    setTemporaryStyles(printArea, { width: "max-content", maxWidth: "none", overflow: "visible", background: "#fff" });
+    setTemporaryStyles(printArea.firstElementChild, { width: "max-content", minWidth: "100%", maxWidth: "none" });
+    setTemporaryStyles(tableFrame, { width: "max-content", maxWidth: "none", overflow: "visible" });
+    setTemporaryStyles(scrollArea, {
+      width: "max-content",
+      maxWidth: "none",
+      height: "auto",
+      minHeight: "0",
+      maxHeight: "none",
+      overflow: "visible",
+      position: "static"
     });
-    
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${selectedClass}_${selectedAcademicYear || "academic-year"}_${selectedTerm}_Results.pdf`;
-    a.click();
-    
-    setIsExportingPDF(false);
+    setTemporaryStyles(table, { width: "max-content", minWidth: "max-content" });
+    setTemporaryStyles(tableHead, { position: "static" });
+    table.querySelectorAll(".sheet-status-column, .sheet-student-column").forEach(cell => {
+      setTemporaryStyles(cell, { position: "static", left: "auto", zIndex: "auto" });
+    });
+
+    const tableWidth = Math.max(table.scrollWidth, Math.ceil(table.getBoundingClientRect().width));
+    setTemporaryStyles(printArea, { width: `${tableWidth}px` });
+    setTemporaryStyles(printArea.firstElementChild, { width: `${tableWidth}px` });
+    setTemporaryStyles(tableFrame, { width: `${tableWidth}px` });
+    setTemporaryStyles(scrollArea, { width: `${tableWidth}px` });
+
+    const printBounds = printArea.getBoundingClientRect();
+    const cssWidth = Math.max(1, printBounds.width);
+    const cssHeight = Math.max(1, printArea.scrollHeight);
+    const scale = Math.min(
+      1.5,
+      16000 / cssWidth,
+      16000 / cssHeight,
+      Math.sqrt(32000000 / (cssWidth * cssHeight))
+    );
+    const canvas = await html2canvas(printArea, {
+      backgroundColor: "#fff",
+      scale,
+      useCORS: true,
+      logging: false,
+      windowWidth: Math.ceil(Math.max(document.documentElement.clientWidth, tableWidth)),
+      windowHeight: Math.ceil(Math.max(document.documentElement.clientHeight, cssHeight)),
+      scrollX: 0,
+      scrollY: 0
+    });
+    if (!canvas.width || !canvas.height) throw new Error("The spreadsheet could not be rendered for PDF export.");
+
+    const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3", compress: true });
+    pdf.setProperties({
+      title: `${selectedClass.toUpperCase()} Results Spreadsheet`,
+      subject: `${selectedTerm} term ${ACADEMIC_SESSION}`,
+    });
+    const margin = 8;
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const imageWidth = pageWidth - margin * 2;
+    const imageHeight = pageHeight - margin * 2;
+    const maxSliceHeight = Math.max(1, Math.floor(canvas.width * imageHeight / imageWidth));
+    const scaleY = canvas.height / Math.max(1, printBounds.height);
+    const tableHeadBounds = tableHead.getBoundingClientRect();
+    const headerTop = Math.max(0, Math.floor((tableHeadBounds.top - printBounds.top) * scaleY));
+    const headerHeight = Math.max(1, Math.min(
+      canvas.height - headerTop,
+      Math.ceil(tableHeadBounds.height * scaleY)
+    ));
+    const rowEnds = Array.from(tableBody.rows).map(row =>
+      Math.min(canvas.height, Math.ceil((row.getBoundingClientRect().bottom - printBounds.top) * scaleY))
+    );
+    const findPageEnd = (start, limit) =>
+      rowEnds.filter(end => end > start && end <= limit).pop() || limit;
+
+    let startY = 0;
+    let pageNumber = 0;
+    while (startY < canvas.height) {
+      const repeatsHeader = pageNumber > 0;
+      const repeatedHeaderHeight = repeatsHeader ? Math.min(headerHeight, maxSliceHeight - 1) : 0;
+      const bodyCapacity = maxSliceHeight - repeatedHeaderHeight;
+      let endY = findPageEnd(startY, Math.min(canvas.height, startY + bodyCapacity));
+      if (endY <= startY) endY = Math.min(canvas.height, startY + bodyCapacity);
+
+      const sliceHeight = (endY - startY) + repeatedHeaderHeight;
+      const pageCanvas = document.createElement("canvas");
+      pageCanvas.width = canvas.width;
+      pageCanvas.height = sliceHeight;
+      const pageContext = pageCanvas.getContext("2d");
+      if (!pageContext) throw new Error("The PDF page could not be prepared.");
+      pageContext.imageSmoothingEnabled = true;
+      pageContext.imageSmoothingQuality = "high";
+      if (repeatsHeader) {
+        pageContext.drawImage(canvas, 0, headerTop, canvas.width, repeatedHeaderHeight, 0, 0, canvas.width, repeatedHeaderHeight);
+      }
+      pageContext.drawImage(
+        canvas,
+        0,
+        startY,
+        canvas.width,
+        endY - startY,
+        0,
+        repeatedHeaderHeight,
+        canvas.width,
+        endY - startY
+      );
+
+      if (pageNumber > 0) pdf.addPage();
+      const imageData = pageCanvas.toDataURL("image/jpeg", 0.92);
+      pdf.addImage(
+        imageData,
+        "JPEG",
+        margin,
+        margin,
+        imageWidth,
+        sliceHeight / canvas.width * imageWidth,
+        undefined,
+        "FAST"
+      );
+      pdf.setFontSize(8);
+      pdf.setTextColor(100);
+      pdf.text(`Page ${pageNumber + 1}`, pageWidth - margin, pageHeight - 3, { align: "right" });
+      pageCanvas.width = 0;
+      pageCanvas.height = 0;
+      startY = endY;
+      pageNumber += 1;
+    }
+
+    const fileName = `${selectedClass || "class"}_${ACADEMIC_SESSION}_${selectedTerm || "term"}_Results.pdf`
+      .replace(/[<>:"/\\|?*]+/g, "_");
+    pdf.save(fileName);
   } catch (error) {
     console.error('Export failed:', error);
-    alert('Failed to export PDF');
+    alert(error.message || "Failed to export PDF.");
+  } finally {
+    savedStyles.forEach((style, element) => {
+      if (style === null) element.removeAttribute("style");
+      else element.setAttribute("style", style);
+    });
     setIsExportingPDF(false);
   }
 };
@@ -1510,29 +1642,34 @@ const handleExportPDF = async () => {
           const autoPosition = positionMap[studentId]
             ? `${positionMap[studentId]}${positionMap[studentId] === 1 ? 'st' : positionMap[studentId] === 2 ? 'nd' : positionMap[studentId] === 3 ? 'rd' : 'th'}`
             : '';
-          if (!updated[studentId]) updated[studentId] = {};
-          if (
-            updated[studentId]._overall?.manualPosition !== true
-          ) {
-            if (!updated[studentId]._overall) updated[studentId]._overall = {};
-            updated[studentId] = { ...updated[studentId] };
-            updated[studentId]._overall = { ...updated[studentId]._overall };
-            updated[studentId]._overall.average = autoAverage;
-            updated[studentId]._overall.position = autoPosition;
-            updated[studentId]._overall.teacherComment = getDeansRemark(autoAverage);
-            updated[studentId]._overall.headTeacherRemark = getRectorsRemark(autoAverage);
-            if (isThirdTerm) {
-              updated[studentId]._overall.thirdTermCumulative = clampCumulativeScore(autoAverage);
-              updated[studentId]._overall.overallScore = calculateCumulativeOverall(
-                updated[studentId]._overall.firstTermCumulative,
-                updated[studentId]._overall.secondTermCumulative,
-                updated[studentId]._overall.thirdTermCumulative
-              );
-              updated[studentId]._overall.promoted = getPromotionStatus(
-                updated[studentId]._overall.overallScore
-              );
-              updated[studentId]._overall.cumulativePosition = cumulativePositionMap[studentId] || '';
-            }
+          const currentResult = prev[studentId];
+          const currentOverall = currentResult?._overall || {};
+          if (currentOverall.manualPosition === true) return;
+
+          const derivedOverall = {
+            average: autoAverage,
+            position: autoPosition,
+            teacherComment: getDeansRemark(autoAverage),
+            headTeacherRemark: getRectorsRemark(autoAverage),
+          };
+          if (isThirdTerm) {
+            derivedOverall.thirdTermCumulative = clampCumulativeScore(autoAverage);
+            derivedOverall.overallScore = calculateCumulativeOverall(
+              currentOverall.firstTermCumulative,
+              currentOverall.secondTermCumulative,
+              derivedOverall.thirdTermCumulative
+            );
+            derivedOverall.promoted = getPromotionStatus(derivedOverall.overallScore);
+            derivedOverall.cumulativePosition = cumulativePositionMap[studentId] || '';
+          }
+
+          const hasChanged = !currentResult?._overall
+            || Object.entries(derivedOverall).some(([field, value]) => currentOverall[field] !== value);
+          if (hasChanged) {
+            updated[studentId] = {
+              ...(currentResult || {}),
+              _overall: { ...currentOverall, ...derivedOverall },
+            };
             changed = true;
           }
         });
@@ -1690,10 +1827,10 @@ const handleExportPDF = async () => {
     setResetLoading(false);
   };
   return (
-    <div className="min-h-screen bg-slate-50/60 px-3 py-4 sm:px-4 lg:px-6">
+    <div className="min-h-screen min-w-0 bg-slate-50/60 px-2 py-3 sm:px-4 sm:py-4 lg:px-6">
       {dataError && <div role="alert" className="m-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">{dataError}</div>}
       {/* Online/Offline Status Indicator */}
-      <div className="flex items-center mb-4">
+      <div className="mb-4 flex items-center">
         <span
           style={{
             display: "inline-block",
@@ -1711,11 +1848,10 @@ const handleExportPDF = async () => {
       </div>
       {/* Back Button */}
       <button
-        className="flex items-center mb-4 px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded text-gray-800 font-semibold"
+        className="mb-4 flex w-full items-center justify-center rounded bg-gray-200 px-3 py-2 font-semibold text-gray-800 transition hover:bg-gray-300 sm:w-auto sm:justify-start"
         onClick={() =>
-          navigate("/admin", {
+          navigate("/admin/verify", {
             state: {
-              showSection: "verify",
               selectedClass,
               selectedTerm,
               selectedAcademicYear,
@@ -1727,18 +1863,18 @@ const handleExportPDF = async () => {
         Back to Student List
       </button>
 
-      <h2 className="mb-5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+      <h2 className="mb-5 break-words text-xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
         Spreadsheet View for {selectedClass.toUpperCase()}
         {selectedTerm && ` (${selectedTerm.charAt(0).toUpperCase() + selectedTerm.slice(1)} Term)`}
         {selectedAcademicYear && ` · ${selectedAcademicYear}`}
       </h2>
 
       {anyReviewedOrVerified && (
-  <div className="mb-4 p-2 rounded bg-yellow-100 text-yellow-800 font-semibold text-center">
+        <div className="mb-4 break-words rounded bg-yellow-100 p-3 text-center text-sm font-semibold text-yellow-800 sm:p-2 sm:text-base">
     You cannot modify results here after review or verification. You can do that individually in the main page.
     <br />
     <button
-      className="mt-2 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition font-semibold"
+      className="mt-2 w-full break-words rounded bg-red-600 px-4 py-2 font-semibold text-white transition hover:bg-red-700 sm:w-auto"
       onClick={() => {
         if (!navigator.onLine) {
           setShowOfflineResetModal(true);
@@ -1796,11 +1932,11 @@ const handleExportPDF = async () => {
               </p>
             </div>
             <div className="mt-7 overflow-hidden rounded-xl border border-slate-200">
-              <div className="grid grid-cols-4 gap-3 bg-slate-50 p-3">
+              <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 sm:grid-cols-4">
                 {[1, 2, 3, 4].map(item => <div key={item} className="h-3 animate-pulse rounded bg-slate-200" />)}
               </div>
               {[1, 2, 3, 4, 5].map(row => (
-                <div key={row} className="grid grid-cols-4 gap-3 border-t border-slate-100 p-3">
+                <div key={row} className="grid grid-cols-2 gap-3 border-t border-slate-100 p-3 sm:grid-cols-4">
                   {[1, 2, 3, 4].map(cell => <div key={cell} className="h-4 animate-pulse rounded bg-slate-100" />)}
                 </div>
               ))}
@@ -1811,9 +1947,17 @@ const handleExportPDF = async () => {
       <style>{`
         @keyframes spreadsheet-progress { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }
         #printable-table .spreadsheet-scroll-area {
+          width: 100%;
+          max-width: 100%;
+          height: min(78vh, 900px);
+          height: min(78dvh, 900px);
+          min-height: 280px;
+          overflow: auto;
+          position: relative;
           -webkit-overflow-scrolling: touch;
           overscroll-behavior: contain;
           scroll-behavior: smooth;
+          touch-action: pan-x pan-y;
           scrollbar-color: #94a3b8 #e2e8f0;
           scrollbar-width: thin;
         }
@@ -1840,14 +1984,14 @@ const handleExportPDF = async () => {
         #printable-table .results-table td { box-sizing: border-box; }
         #printable-table .results-table .sheet-status-column {
           left: 0;
-          width: 84px;
-          min-width: 84px;
+          width: 72px;
+          min-width: 72px;
           position: sticky;
         }
         #printable-table .results-table .sheet-student-column {
-          left: 84px;
-          width: 152px;
-          min-width: 152px;
+          left: 72px;
+          width: 132px;
+          min-width: 132px;
           position: sticky;
           overflow-wrap: anywhere;
         }
@@ -1927,7 +2071,7 @@ const handleExportPDF = async () => {
         />
       )}
       {!loading && selectedClass && (
-  <div id="printable-table" className="mt-4 min-w-0">
+  <div id="printable-table" className="mt-4 min-w-0 max-w-full">
     <div className="mb-3 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <div>
         <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-blue-700">Class results</p>
@@ -1942,12 +2086,6 @@ const handleExportPDF = async () => {
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-200/60">
       <div
         className="spreadsheet-scroll-area max-w-full"
-        style={{
-          height: "min(78vh, 900px)",
-          minHeight: 280,
-          overflow: "auto",
-          position: "relative"
-        }}
       >
         <table className="results-table min-w-max">
                            <thead style={{ position: "sticky", top: 0, zIndex: 10 }}>
@@ -2219,8 +2357,8 @@ const handleExportPDF = async () => {
                       <td className="border px-2 py-1">
                         {editResults[student._id]?._overall?.headTeacherRemark ?? ""}
                       </td>
-                      <td className="border px-2 py-1">{overall.academicYear || selectedAcademicYear || "—"}</td>
-                      <td className="border px-2 py-1">{overall.nextTerm ?? "13/1/2027"}</td>
+                      <td className="border px-2 py-1">{ACADEMIC_SESSION}</td>
+                      <td className="border px-2 py-1">{NEXT_TERM_BEGINS}</td>
                       <td className="border px-2 py-1">
                         <img
                           src="/assets/images/rector-signature.jpg"
@@ -2240,8 +2378,8 @@ const handleExportPDF = async () => {
 
       {/* --- Add Subject for All Modal --- */}
       {showAddSubjectAllModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
             <h3 className="font-bold text-lg mb-4">Add New Subject</h3>
             <p className="mb-2">Enter the new subject name to add for all students.</p>
             <input
@@ -2251,16 +2389,16 @@ const handleExportPDF = async () => {
               onChange={e => setNewSubjectName(e.target.value)}
               className="w-full mb-4 px-3 py-2 border rounded"
             />
-            <div className="flex flex-col gap-2 mt-2">
+            <div className="mt-2 flex flex-col gap-2">
               <button
-                className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition font-semibold"
+                className="w-full break-words rounded bg-green-600 px-4 py-2 font-semibold text-white transition hover:bg-green-700"
                 onClick={handleAddSubjectAll}
                 disabled={!newSubjectName.trim() || addSubjectLoading}
               >
                 {addSubjectLoading ? "Adding..." : "Add for All Students"}
               </button>
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80"
                 onClick={() => {
                   setShowAddSubjectAllModal(false);
                   setNewSubjectName('');
@@ -2275,8 +2413,8 @@ const handleExportPDF = async () => {
 
       {/* --- Add Subject for Individual: Select Student Modal --- */}
       {showAddSubjectIndividualModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
             <h3 className="font-bold text-lg mb-4">Select Student</h3>
             <p className="mb-4">
               Choose the student for whom you want to add the subject <br />
@@ -2289,7 +2427,7 @@ const handleExportPDF = async () => {
               onChange={e => setAddSubjectStudentSearch(e.target.value)}
               className="w-full mb-4 px-3 py-2 border rounded"
             />
-            <div className="flex flex-col gap-2 mt-2 max-h-60 overflow-y-auto">
+            <div className="mt-2 flex max-h-60 flex-col gap-2 overflow-y-auto">
               {students
                 .filter(student => {
                   const subjectToAdd = addSubjectForSubject || newSubjectName.trim();
@@ -2304,7 +2442,7 @@ const handleExportPDF = async () => {
                 .map(student => (
                   <button
                     key={student._id}
-                    className="px-4 py-2 bg-info text-white rounded hover:bg-info/80 transition"
+                    className="w-full break-words rounded bg-info px-4 py-2 text-white transition hover:bg-info/80"
                     onClick={() => {
                       setSelectedStudentForAdd(student._id);
                       setShowAddSubjectIndividualModal(false);
@@ -2328,7 +2466,7 @@ const handleExportPDF = async () => {
                 <p className="text-gray-500 italic py-2">All students already offer this subject.</p>
               )}
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80"
                 onClick={() => {
                   setShowAddSubjectIndividualModal(false);
                   setNewSubjectName('');
@@ -2344,23 +2482,23 @@ const handleExportPDF = async () => {
 
       {/* --- Add Subject for Individual: Confirm Modal --- */}
       {showAddSubjectIndividualConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
             <h3 className="font-bold text-lg mb-4">Confirm Add Subject</h3>
             <p className="mb-4">
               Are you sure you want to add the subject <span className="text-primary font-bold">{addSubjectForSubject || newSubjectName}</span> for <br />
               <span className="font-bold">{students.find(s => s._id === selectedStudentForAdd)?.name || students.find(s => s._id === selectedStudentForAdd)?.fullName || students.find(s => s._id === selectedStudentForAdd)?.username || 'Selected Student'}</span>?
             </p>
-            <div className="flex justify-center gap-4 mt-6">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
               <button
-                className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition"
+                className="w-full rounded bg-green-600 px-4 py-2 text-white transition hover:bg-green-700 sm:w-auto"
                 onClick={handleAddSubjectIndividual}
                 disabled={addSubjectLoading}
               >
                 {addSubjectLoading ? "Adding..." : "Yes, Add"}
               </button>
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80 sm:w-auto"
                 onClick={() => {
                   setShowAddSubjectIndividualConfirm(false);
                   setSelectedStudentForAdd(null);
@@ -2377,29 +2515,29 @@ const handleExportPDF = async () => {
 
       {/* --- Delete Subject Modals (existing logic, unchanged) --- */}
       {confirmRemoveSubject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
             <h3 className="font-bold text-lg mb-4">Remove Subject</h3>
             <p className="mb-4">
               Are you sure you want to <span className="font-semibold text-red-600">remove</span> the subject <br />
               <span className="font-bold text-primary">{confirmRemoveSubject}</span> <br />
               <span className="font-bold">?</span>
             </p>
-            <div className="flex flex-col gap-2 mt-6">
+            <div className="mt-6 flex flex-col gap-2">
               <button
-                className="px-4 py-2 bg-danger text-white rounded hover:bg-danger/80 transition"
+                className="w-full break-words rounded bg-danger px-4 py-2 text-white transition hover:bg-danger/80"
                 onClick={() => setShowDeleteConfirmModal({ type: 'individual', subject: confirmRemoveSubject })}
               >
                 Remove for Individual Student
               </button>
               <button
-                className="px-4 py-2 bg-warning text-white rounded hover:bg-warning/80 transition"
+                className="w-full break-words rounded bg-warning px-4 py-2 text-white transition hover:bg-warning/80"
                 onClick={() => setShowDeleteConfirmModal({ type: 'all', subject: confirmRemoveSubject })}
               >
                 Remove for All Students
               </button>
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80"
                 onClick={() => setConfirmRemoveSubject(null)}
               >
                 Cancel
@@ -2410,8 +2548,8 @@ const handleExportPDF = async () => {
       )}
 
       {showDeleteConfirmModal && showDeleteConfirmModal.type === 'individual' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
             <h3 className="font-bold text-lg mb-4">Select Student</h3>
             <p className="mb-4">
               Choose the student for whom you want to remove the subject <br />
@@ -2424,7 +2562,7 @@ const handleExportPDF = async () => {
               onChange={e => setStudentSearch(e.target.value)}
               className="w-full mb-4 px-3 py-2 border rounded"
             />
-            <div className="flex flex-col gap-2 mt-6 max-h-60 overflow-y-auto">
+            <div className="mt-6 flex max-h-60 flex-col gap-2 overflow-y-auto">
               {students
                 .filter(student =>
                   (student.name || student.fullName || student.username || "")
@@ -2434,7 +2572,7 @@ const handleExportPDF = async () => {
                 .map(student => (
                   <button
                     key={student._id}
-                    className="px-4 py-2 bg-info text-white rounded hover:bg-info/80 transition"
+                    className="w-full break-words rounded bg-info px-4 py-2 text-white transition hover:bg-info/80"
                     onClick={() => {
                       setSelectedStudentForDelete(student._id);
                       setShowStudentSelectModal({ subject: showDeleteConfirmModal.subject });
@@ -2446,7 +2584,7 @@ const handleExportPDF = async () => {
                   </button>
                 ))}
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80"
                 onClick={() => {
                   setShowDeleteConfirmModal(null);
                   setConfirmRemoveSubject(null);
@@ -2460,16 +2598,16 @@ const handleExportPDF = async () => {
       )}
 
       {showStudentSelectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
             <h3 className="font-bold text-lg mb-4">Confirm Individual Subject Removal</h3>
             <p className="mb-4">
               Are you sure you want to remove the subject <span className="text-primary font-bold">{showStudentSelectModal.subject}</span> for <br />
               <span className="font-bold">{students.find(s => s._id === selectedStudentForDelete)?.name || 'Selected Student'}</span>?
             </p>
-            <div className="flex justify-center gap-4 mt-6">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
               <button
-                className="px-4 py-2 bg-danger text-white rounded hover:bg-danger/80 transition"
+                className="w-full rounded bg-danger px-4 py-2 text-white transition hover:bg-danger/80 sm:w-auto"
                 onClick={async () => {
                   await handleRemoveSubjectIndividual(selectedStudentForDelete, showStudentSelectModal.subject);
                   setShowStudentSelectModal(null);
@@ -2479,7 +2617,7 @@ const handleExportPDF = async () => {
                 Yes, Remove
               </button>
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80 sm:w-auto"
                 onClick={() => {
                   setShowStudentSelectModal(null);
                   setSelectedStudentForDelete(null);
@@ -2493,8 +2631,8 @@ const handleExportPDF = async () => {
       )}
 
       {showDeleteConfirmModal && showDeleteConfirmModal.type === 'all' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
             <h3 className="font-bold text-lg mb-4">
               Confirm General Subject Removal
             </h3>
@@ -2505,9 +2643,9 @@ const handleExportPDF = async () => {
               </span>{" "}
               for all students?
             </p>
-            <div className="flex justify-center gap-4 mt-6">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
               <button
-                className="px-4 py-2 bg-warning text-white rounded hover:opacity-90 transition"
+                className="w-full rounded bg-warning px-4 py-2 text-white transition hover:opacity-90 sm:w-auto"
                 onClick={async () => {
                   await handleRemoveSubjectAll(showDeleteConfirmModal.subject);
                   setShowDeleteConfirmModal(null);
@@ -2517,7 +2655,7 @@ const handleExportPDF = async () => {
                 Yes, Remove
               </button>
               <button
-                className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+                className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80 sm:w-auto"
                 onClick={() => setShowDeleteConfirmModal(null)}
               >
                 Cancel
@@ -2528,8 +2666,8 @@ const handleExportPDF = async () => {
       )}
 
       {showSyncModal && (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-    <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+    <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
       <h3 className="font-bold text-lg mb-4">Sync Status</h3>
       <p className="mb-4">{syncMessage}</p>
       {syncing && (
@@ -2545,7 +2683,7 @@ const handleExportPDF = async () => {
       )}
       {!syncing && (
         <button
-          className="px-4 py-2 bg-primary text-white rounded"
+          className="w-full rounded bg-primary px-4 py-2 text-white sm:w-auto"
           onClick={() => setShowSyncModal(false)}
         >
           OK
@@ -2556,17 +2694,17 @@ const handleExportPDF = async () => {
 )}
  {/* --- Reset to Pending: First Confirmation Modal --- */}
   {showResetModal && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
         <h3 className="font-bold text-lg mb-4 text-red-600">⚠️ Reset All Results</h3>
         <p className="mb-4">
           Are you sure you want to reset <span className="font-bold">all results</span> back to <span className="font-bold text-yellow-600">Pending</span>?
           <br /><br />
           This will <span className="font-semibold text-red-600">remove</span> all reviewed and verified statuses for <span className="font-bold">{selectedClass.toUpperCase()}</span>.
         </p>
-        <div className="flex justify-center gap-4 mt-6">
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
           <button
-            className="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition font-semibold"
+            className="w-full rounded bg-red-600 px-4 py-2 font-semibold text-white transition hover:bg-red-700 sm:w-auto"
             onClick={() => {
               setShowResetModal(false);
               setShowResetConfirmModal(true);
@@ -2575,7 +2713,7 @@ const handleExportPDF = async () => {
             Yes, Continue
           </button>
           <button
-            className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+            className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80 sm:w-auto"
             onClick={() => setShowResetModal(false)}
           >
             Cancel
@@ -2587,8 +2725,8 @@ const handleExportPDF = async () => {
 
   {/* --- Reset to Pending: Second (Final) Confirmation Modal --- */}
   {showResetConfirmModal && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
         <h3 className="font-bold text-lg mb-4 text-red-700">🔴 Final Confirmation</h3>
         <p className="mb-4">
           This action <span className="font-bold text-red-600">cannot be undone</span>.
@@ -2597,16 +2735,16 @@ const handleExportPDF = async () => {
           <br /><br />
           Are you <span className="font-bold text-red-600">absolutely sure</span>?
         </p>
-        <div className="flex justify-center gap-4 mt-6">
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
           <button
-            className="px-4 py-2 bg-red-700 text-white rounded hover:bg-red-800 transition font-semibold"
+            className="w-full break-words rounded bg-red-700 px-4 py-2 font-semibold text-white transition hover:bg-red-800 sm:w-auto"
             onClick={handleResetToPending}
             disabled={resetLoading}
           >
             {resetLoading ? 'Resetting...' : 'Yes, Reset All to Pending'}
           </button>
           <button
-            className="px-4 py-2 bg-muted text-foreground rounded hover:bg-muted/80 transition"
+            className="w-full rounded bg-muted px-4 py-2 text-foreground transition hover:bg-muted/80 sm:w-auto"
             onClick={() => setShowResetConfirmModal(false)}
           >
             Cancel
@@ -2618,8 +2756,8 @@ const handleExportPDF = async () => {
 
   {/* --- Reset to Pending: Offline Not Allowed Modal --- */}
   {showOfflineResetModal && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+      <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
         <h3 className="font-bold text-lg mb-4 text-red-600">Not Available Offline</h3>
         <p className="mb-4">
           Resetting all results to pending is <span className="font-bold text-red-600">only available online</span> for safety and data integrity.
@@ -2627,7 +2765,7 @@ const handleExportPDF = async () => {
           Please connect to the internet and try again.
         </p>
         <button
-          className="mt-4 px-4 py-2 bg-primary text-white rounded"
+          className="mt-4 w-full rounded bg-primary px-4 py-2 text-white sm:w-auto"
           onClick={() => setShowOfflineResetModal(false)}
         >
           OK
@@ -2636,8 +2774,8 @@ const handleExportPDF = async () => {
     </div>
   )}
   {showSyncRetryModal && (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-    <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-sm text-center">
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+    <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-y-auto rounded-lg bg-white p-4 text-center shadow-lg sm:p-6">
       <h3 className="font-bold text-lg mb-4 text-red-600">Sync Failed</h3>
       <p className="mb-4">{syncRetryMessage}</p>
       <div className="flex flex-col items-center mb-4 w-full">
@@ -2653,7 +2791,7 @@ const handleExportPDF = async () => {
         The sync will retry automatically when your connection improves.
       </p>
       <button
-        className="px-4 py-2 bg-primary text-white rounded"
+        className="w-full rounded bg-primary px-4 py-2 text-white sm:w-auto"
         onClick={() => setShowSyncRetryModal(false)}
       >
         OK

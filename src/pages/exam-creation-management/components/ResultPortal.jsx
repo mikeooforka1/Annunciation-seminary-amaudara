@@ -158,7 +158,7 @@ const ResultPortal = () => {
     headTeacherRemark: "Average performance needs more improvement",
     teacherComment: "Good performance push harder",
     academicYear: currentAcademicYear,
-    nextTerm: "25/09/2026",
+    nextTerm: "13/1/2027",
     average: manualAverage !== undefined && manualAverage !== null && manualAverage !== ''
       ? manualAverage
       : autoAverage,
@@ -1915,7 +1915,7 @@ useEffect(() => {
                     <input
                       type="text"
                       className="border rounded px-2 py-1 w-full"
-                      value="25/09/2026"
+                      value="13/1/2027"
                       readOnly
                       disabled
                       placeholder="Next Term Begins"

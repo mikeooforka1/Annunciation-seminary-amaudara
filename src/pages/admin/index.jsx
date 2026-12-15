@@ -64,13 +64,19 @@ const adminCards = [
 ];
 
 const AdminDashboard = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [classes, setClasses] = useState([]);
   const [selectedClass, setSelectedClass] = useState(null);
   const [students, setStudents] = useState([]);
   const [teachers, setTeachers] = useState([]);
   const [formators, setFormators] = useState([]);
   const [nonAcademic, setNonAcademic] = useState([]);
-  const [showSection, setShowSection] = useState(null);
+  const [showSection, setShowSection] = useState(
+    location.pathname === "/admin/verify" || location.state?.showSection === "verify"
+      ? "verify"
+      : null
+  );
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -79,8 +85,6 @@ const AdminDashboard = () => {
   const [academicYearDraft, setAcademicYearDraft] = useState("");
   const [academicYearLoading, setAcademicYearLoading] = useState(true);
   const [academicYearSaving, setAcademicYearSaving] = useState(false);
-  const navigate = useNavigate();
-  const location = useLocation();
   const [editingStudentId, setEditingStudentId] = useState(null);
   const [editingStudentName, setEditingStudentName] = useState("");
   const [savingStudentId, setSavingStudentId] = useState(null);
@@ -144,17 +148,6 @@ const AdminDashboard = () => {
       setAcademicYearSaving(false);
     }
   };
-
- useEffect(() => {
-  if (location.state?.showSection === "verify") {
-    setShowSection("verify");
-
-    navigate("/admin", {
-      replace: true,
-      state: {},
-    });
-  }
-}, [location.state, navigate]);
 
   const fetchClasses = async () => {
     setLoading(true);
@@ -234,6 +227,10 @@ const AdminDashboard = () => {
   };
 
   const handleSection = async (section) => {
+    if (section === "verify") {
+      navigate("/admin/verify");
+      return;
+    }
     setShowSection(section);
     setSelectedClass(null);
     setSearch("");
@@ -341,53 +338,70 @@ const AdminDashboard = () => {
   );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-slate-100 relative">
-      {/* Premium Admin Dashboard Header */}
-      <div className="w-full bg-gradient-to-r from-primary/95 via-primary to-accent/90 shadow-lg border-b border-primary/10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-white/20 backdrop-blur rounded-xl">
-              <Icon name="BarChart3" size={32} className="text-white" />
+    <div className="relative min-h-screen bg-slate-50" style={{ backgroundColor: "#f4f7fb" }}>
+      <header
+        className="relative isolate w-full overflow-hidden border-b border-blue-950/30 shadow-[0_16px_48px_rgba(15,23,42,0.24)]"
+        style={{ background: "linear-gradient(112deg, #0b1d32 0%, #123054 58%, #173c60 100%)" }}
+      >
+        <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-32 h-72 w-72 rounded-full border-[32px] border-white/5" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 left-1/3 h-56 w-56 rounded-full bg-blue-400/10 blur-3xl" />
+        <div className="relative mx-auto flex max-w-7xl flex-col gap-5 px-4 py-5 sm:px-6 sm:py-7 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/25 bg-white/15 shadow-lg shadow-blue-950/30 backdrop-blur sm:h-14 sm:w-14">
+              <Icon name="BarChart3" size={30} className="text-white sm:hidden" />
+              <Icon name="BarChart3" size={34} className="hidden text-white sm:block" />
             </div>
-            <div>
-              <h1 className="text-3xl sm:text-4xl font-heading font-bold text-white">
+            <div className="min-w-0">
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-blue-100 sm:text-xs">
+                Administrator workspace
+              </p>
+              <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl lg:text-4xl">
                 Admin Dashboard
               </h1>
-              <p className="text-white/80 text-sm mt-1">School Management Control Panel</p>
+              <p className="mt-1 text-sm font-medium text-slate-100 sm:text-base">
+                School Management Control Panel
+              </p>
             </div>
           </div>
-          <Button 
-            variant="secondary" 
-            size="sm" 
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={handleLogout}
-            className="bg-white/20 hover:bg-white/30 text-white border-white/30"
+            className="min-h-11 w-full rounded-xl border border-white/35 bg-white/15 px-5 font-bold text-white shadow-lg shadow-blue-950/20 transition hover:-translate-y-0.5 hover:bg-white/25 hover:shadow-xl focus-visible:ring-4 focus-visible:ring-blue-200/50 lg:w-auto"
+            style={{
+              background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+              border: "1px solid rgba(191, 219, 254, 0.65)"
+            }}
           >
             <Icon name="LogOut" size={16} className="mr-2" />
             Logout
           </Button>
         </div>
-      </div>
+      </header>
 
       {/* Premium Navigation Cards Section */}
       {!showSection && (
-        <div className="w-full bg-white/40 backdrop-blur-md border-b border-white/20 py-6 px-4">
-          <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="w-full border-b border-slate-200/80 bg-white/80 px-4 py-5 backdrop-blur-xl sm:py-7">
+          <div className="mx-auto grid max-w-7xl grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
             {adminCards.map((card) => (
               <div
                 key={card.key}
-                className="group relative bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col items-center cursor-pointer shadow-md hover:shadow-2xl hover:border-primary/50 transition-all duration-300 overflow-hidden"
+                className="group relative flex min-h-40 min-w-0 cursor-pointer flex-col items-center overflow-hidden rounded-2xl border border-slate-200 px-4 py-5 text-center shadow-[0_8px_24px_rgba(15,23,42,0.06)] transition duration-200 hover:-translate-y-1 hover:border-blue-300 hover:shadow-[0_16px_34px_rgba(15,23,42,0.12)] sm:px-5"
+                style={{ background: "linear-gradient(145deg, #ffffff 0%, #f8fbff 100%)" }}
                 onClick={() =>
                   card.key === "teachers"
                     ? setShowSection("teachers")
                     : handleSection(card.key)
                 }
               >
-                <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-accent/5 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                <div className="relative z-10 w-12 h-12 rounded-xl bg-gradient-to-br from-primary/20 to-accent/20 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform duration-300">
+                <div
+                  className="relative z-10 mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-blue-100 shadow-sm transition-transform duration-200 group-hover:scale-105"
+                  style={{ background: "linear-gradient(145deg, #dbeafe 0%, #e0e7ff 100%)" }}
+                >
                   {card.icon}
                 </div>
-                <h2 className="font-heading font-bold text-base sm:text-lg mb-1 text-slate-800 text-center relative z-10">{card.title}</h2>
-                <p className="text-muted-foreground text-xs sm:text-sm text-center relative z-10 line-clamp-2">{card.desc}</p>
+                <h2 className="relative z-10 mb-1 text-base font-bold text-slate-900 sm:text-lg">{card.title}</h2>
+                <p className="relative z-10 line-clamp-2 text-xs leading-relaxed text-slate-600 sm:text-sm">{card.desc}</p>
               </div>
             ))}
           </div>
@@ -395,15 +409,24 @@ const AdminDashboard = () => {
       )}
 
       {!showSection && (
-        <section className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-6">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <section
+          className="mx-auto w-full max-w-7xl px-4 pt-6 sm:px-6 lg:px-8"
+          style={{ background: "transparent", border: 0, boxShadow: "none", borderRadius: 0, marginBottom: 0, backdropFilter: "none" }}
+        >
+          <div
+            className="rounded-2xl border border-slate-200 p-5 shadow-[0_12px_30px_rgba(15,23,42,0.06)] sm:p-6"
+            style={{ background: "linear-gradient(145deg, #ffffff 0%, #fbfdff 100%)" }}
+          >
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div className="max-w-xl">
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Academic session settings</p>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">Academic session settings</p>
                 <h2 className="mt-1 text-lg font-bold text-slate-900">Current academic year</h2>
                 <p className="mt-1 text-sm text-slate-600">Set the active school session. Verify Results will default to this year while still allowing previous sessions to be selected.</p>
-                <p className="mt-2 text-sm text-slate-700">
-                  Currently active: <strong>{academicYearLoading ? 'Loading…' : (currentAcademicYear || 'Not configured')}</strong>
+                <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                  <span>Currently active</span>
+                  <strong className="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-sm font-bold text-blue-800">
+                    {academicYearLoading ? 'Loading…' : (currentAcademicYear || 'Not configured')}
+                  </strong>
                 </p>
               </div>
               <div className="flex w-full flex-col gap-2 sm:flex-row md:max-w-md">
@@ -416,9 +439,17 @@ const AdminDashboard = () => {
                   value={academicYearDraft}
                   onChange={e => setAcademicYearDraft(e.target.value)}
                   disabled={academicYearLoading || academicYearSaving}
-                  className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                 />
-                <Button onClick={saveCurrentAcademicYear} disabled={academicYearLoading || academicYearSaving || !academicYearDraft.trim()}>
+                <Button
+                  onClick={saveCurrentAcademicYear}
+                  disabled={academicYearLoading || academicYearSaving || !academicYearDraft.trim()}
+                  className="min-h-11 w-full rounded-xl px-5 font-bold shadow-md transition hover:-translate-y-0.5 hover:shadow-lg sm:w-auto"
+                  style={{
+                    background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+                    border: "1px solid #1d4ed8"
+                  }}
+                >
                   {academicYearSaving ? 'Saving…' : 'Save academic year'}
                 </Button>
               </div>
@@ -453,94 +484,109 @@ const AdminDashboard = () => {
 
         {/* Admin Quick Stats */}
         {!showSection && (
-          <div className="space-y-8">
+          <div className="space-y-6 sm:space-y-8">
             {/* Stats Cards Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
               {/* Total Students Card */}
-              <div className="group relative bg-white rounded-2xl p-6 sm:p-8 shadow-md border border-slate-200 overflow-hidden hover:shadow-xl transition-shadow duration-300">
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-50 to-transparent opacity-50" />
+              <div
+                className="group relative overflow-hidden rounded-2xl border border-slate-200 p-5 shadow-[0_10px_28px_rgba(15,23,42,0.06)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_rgba(15,23,42,0.11)] sm:p-7"
+                style={{ background: "linear-gradient(145deg, #ffffff 0%, #f8fbff 100%)" }}
+              >
+                <div aria-hidden="true" className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-blue-50" />
                 <div className="relative z-10">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="p-3 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl shadow-lg">
-                      <Icon name="Users" size={32} className="text-white" />
+                  <div className="mb-5 flex items-center justify-between">
+                    <div
+                      className="flex h-12 w-12 items-center justify-center rounded-xl shadow-md shadow-blue-900/10 sm:h-14 sm:w-14"
+                      style={{ background: "linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%)" }}
+                    >
+                      <Icon name="Users" size={28} className="text-white" />
                     </div>
-                    <div className="text-xs font-semibold text-blue-600 bg-blue-100 px-3 py-1 rounded-full">
+                    <div className="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-bold uppercase tracking-wide text-blue-800">
                       Total
                     </div>
                   </div>
-                  <div className="mb-2">
-                    <div className="text-4xl sm:text-5xl font-bold text-slate-900">
+                  <div>
+                    <div className="text-4xl font-extrabold tracking-tight text-slate-950 tabular-nums sm:text-5xl">
                       {classes.reduce((acc, cls) => acc + (Number.isFinite(Number(cls.studentCount)) ? Number(cls.studentCount) : 0), 0)}
                     </div>
-                    <div className="text-slate-600 font-medium mt-2">Students Enrolled</div>
+                    <div className="mt-2 font-semibold text-slate-700">Students enrolled</div>
                   </div>
-                  <div className="pt-4 border-t border-slate-200 mt-4">
-                    <p className="text-sm text-slate-500">Across all classes in the school</p>
+                  <div className="mt-5 border-t border-slate-200 pt-4">
+                    <p className="text-sm text-slate-600">Across all classes in the school</p>
                   </div>
                 </div>
               </div>
 
               {/* Total Teachers Card */}
-              <div className="group relative bg-white rounded-2xl p-6 sm:p-8 shadow-md border border-slate-200 overflow-hidden hover:shadow-xl transition-shadow duration-300">
-                <div className="absolute inset-0 bg-gradient-to-br from-green-50 to-transparent opacity-50" />
+              <div
+                className="group relative overflow-hidden rounded-2xl border border-slate-200 p-5 shadow-[0_10px_28px_rgba(15,23,42,0.06)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_rgba(15,23,42,0.11)] sm:p-7"
+                style={{ background: "linear-gradient(145deg, #ffffff 0%, #f8fdfb 100%)" }}
+              >
+                <div aria-hidden="true" className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-emerald-50" />
                 <div className="relative z-10">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="p-3 bg-gradient-to-br from-green-500 to-green-600 rounded-xl shadow-lg">
-                      <Icon name="UserCheck" size={32} className="text-white" />
+                  <div className="mb-5 flex items-center justify-between">
+                    <div
+                      className="flex h-12 w-12 items-center justify-center rounded-xl shadow-md shadow-emerald-900/10 sm:h-14 sm:w-14"
+                      style={{ background: "linear-gradient(145deg, #059669 0%, #047857 100%)" }}
+                    >
+                      <Icon name="UserCheck" size={28} className="text-white" />
                     </div>
-                    <div className="text-xs font-semibold text-green-600 bg-green-100 px-3 py-1 rounded-full">
+                    <div className="rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-800">
                       Active
                     </div>
                   </div>
-                  <div className="mb-2">
-                    <div className="text-4xl sm:text-5xl font-bold text-slate-900">
+                  <div>
+                    <div className="text-4xl font-extrabold tracking-tight text-slate-950 tabular-nums sm:text-5xl">
                       {teachers.length}
                     </div>
-                    <div className="text-slate-600 font-medium mt-2">Teachers on Staff</div>
+                    <div className="mt-2 font-semibold text-slate-700">Teachers on staff</div>
                   </div>
-                  <div className="pt-4 border-t border-slate-200 mt-4">
-                    <p className="text-sm text-slate-500">Quality educators and mentors</p>
+                  <div className="mt-5 border-t border-slate-200 pt-4">
+                    <p className="text-sm text-slate-600">Quality educators and mentors</p>
                   </div>
                 </div>
               </div>
             </div>
             {/* Premium Admin Notices Section */}
-            <div className="relative bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
-              <div className="absolute top-0 right-0 w-40 h-40 bg-gradient-to-br from-indigo-100 to-blue-100 rounded-full blur-3xl opacity-30 -mr-20 -mt-20" />
-              <div className="relative z-10 p-6 sm:p-8">
-                <h2 className="font-heading font-bold text-2xl mb-6 text-slate-900 flex items-center gap-3">
-                  <div className="p-2 bg-indigo-100 rounded-lg">
+            <div
+              className="relative overflow-hidden rounded-2xl border border-slate-200 shadow-[0_12px_32px_rgba(15,23,42,0.06)]"
+              style={{ background: "linear-gradient(145deg, #ffffff 0%, #fbfcff 100%)" }}
+            >
+              <div aria-hidden="true" className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-indigo-50" />
+              <div className="relative z-10 p-5 sm:p-7 lg:p-8">
+                <h2 className="mb-5 flex items-center gap-3 font-heading text-xl font-extrabold text-slate-950 sm:mb-6 sm:text-2xl">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50">
                     <Icon name="AlertTriangle" size={24} className="text-indigo-600" />
                   </div>
                   Important Admin Notices
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex gap-3 p-4 bg-blue-50 border border-blue-200 rounded-xl hover:shadow-md transition-shadow">
-                    <Icon name="Database" size={20} className="text-blue-600 flex-shrink-0 mt-0.5" />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+                  <div className="flex min-w-0 gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-4 transition hover:shadow-md">
+                    <Icon name="Database" size={20} className="mt-0.5 flex-shrink-0 text-blue-700" />
                     <div>
-                      <p className="font-semibold text-blue-900">Database Backups</p>
-                      <p className="text-sm text-blue-700 mt-1">Regularly back up the database to prevent data loss.</p>
+                      <p className="font-bold text-blue-950">Database backups</p>
+                      <p className="mt-1 text-sm leading-relaxed text-blue-900">Regularly back up the database to prevent data loss.</p>
                     </div>
                   </div>
-                  <div className="flex gap-3 p-4 bg-green-50 border border-green-200 rounded-xl hover:shadow-md transition-shadow">
-                    <Icon name="CheckCircle" size={20} className="text-green-600 flex-shrink-0 mt-0.5" />
+                  <div className="flex min-w-0 gap-3 rounded-xl border border-emerald-100 bg-emerald-50/70 p-4 transition hover:shadow-md">
+                    <Icon name="CheckCircle" size={20} className="mt-0.5 flex-shrink-0 text-emerald-700" />
                     <div>
-                      <p className="font-semibold text-green-900">Result Verification</p>
-                      <p className="text-sm text-green-700 mt-1">Review and approve pending result verifications promptly.</p>
+                      <p className="font-bold text-emerald-950">Result verification</p>
+                      <p className="mt-1 text-sm leading-relaxed text-emerald-900">Review and approve pending result verifications promptly.</p>
                     </div>
                   </div>
-                  <div className="flex gap-3 p-4 bg-purple-50 border border-purple-200 rounded-xl hover:shadow-md transition-shadow">
-                    <Icon name="Eye" size={20} className="text-purple-600 flex-shrink-0 mt-0.5" />
+                  <div className="flex min-w-0 gap-3 rounded-xl border border-violet-100 bg-violet-50/70 p-4 transition hover:shadow-md">
+                    <Icon name="Eye" size={20} className="mt-0.5 flex-shrink-0 text-violet-700" />
                     <div>
-                      <p className="font-semibold text-purple-900">User Activity Monitoring</p>
-                      <p className="text-sm text-purple-700 mt-1">Monitor user activity for unusual behavior and security threats.</p>
+                      <p className="font-bold text-violet-950">User activity monitoring</p>
+                      <p className="mt-1 text-sm leading-relaxed text-violet-900">Monitor user activity for unusual behavior and security threats.</p>
                     </div>
                   </div>
-                  <div className="flex gap-3 p-4 bg-amber-50 border border-amber-200 rounded-xl hover:shadow-md transition-shadow">
-                    <Icon name="Edit" size={20} className="text-amber-600 flex-shrink-0 mt-0.5" />
+                  <div className="flex min-w-0 gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-4 transition hover:shadow-md">
+                    <Icon name="Edit" size={20} className="mt-0.5 flex-shrink-0 text-amber-700" />
                     <div>
-                      <p className="font-semibold text-amber-900">Record Management</p>
-                      <p className="text-sm text-amber-700 mt-1">Update staff and student records as needed to maintain accuracy.</p>
+                      <p className="font-bold text-amber-950">Record management</p>
+                      <p className="mt-1 text-sm leading-relaxed text-amber-900">Update staff and student records as needed to maintain accuracy.</p>
                     </div>
                   </div>
                 </div>
@@ -746,13 +792,20 @@ const AdminDashboard = () => {
             <Button
               variant="outline"
               className="mb-4"
-              onClick={() => setShowSection(null)}
+              onClick={() => {
+                if (location.pathname === "/admin/verify") {
+                  navigate("/admin");
+                } else {
+                  setShowSection(null);
+                }
+              }}
             >
               &larr; Back to Dashboard
             </Button>
             <VerifyResult
               initialClass={location.state?.selectedClass}
               initialTerm={location.state?.selectedTerm}
+              initialAcademicYear={location.state?.selectedAcademicYear}
               currentAcademicYear={currentAcademicYear}
             />
           </>

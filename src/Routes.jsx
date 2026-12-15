@@ -183,7 +183,8 @@ const Routes = () => {
                   <Route path="/post-announcement" element={<PostAnnouncement />} />
                   <Route path="/cbt-result-portal" element={<CBTResultPortal />} />
                   <Route path="/results-analytics-portal/cbt-result" element={<CBTResult />} />
-                  <Route path="/admin" element={<AdminDashboard />} />
+                  <Route path="/admin" element={<AdminDashboard key="admin-dashboard" />} />
+                  <Route path="/admin/verify" element={<AdminDashboard key="admin-verify" />} />
                   <Route path="/admin/student/:studentId" element={<StudentProfilePage />} />
                   <Route path="/admin/spreadsheet" element={<Spreadsheet />} />
                   <Route path="/admin/add-students" element={<AddStudentsForm />} />

@@ -8,8 +8,12 @@ import * as XLSX from 'xlsx';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || "";
 
-const generateToken = () => {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+const generateToken = (excludedToken) => {
+  let token;
+  do {
+    token = Math.floor(100000 + Math.random() * 900000).toString();
+  } while (token === excludedToken);
+  return token;
 };
 
 const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
@@ -29,6 +33,10 @@ const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [singleAddedToken, setSingleAddedToken] = useState("");
+  const [singleToken, setSingleToken] = useState(generateToken);
+  const [showSingleToken, setShowSingleToken] = useState(false);
+  const [showSavedSingleToken, setShowSavedSingleToken] = useState(false);
   const [showToken, setShowToken] = useState({});
   const adminData = JSON.parse(localStorage.getItem("adminData") || "{}");
   const currentTerm = adminData.term || "first";
@@ -36,6 +44,11 @@ const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
   // Single Student Add
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (singleAddedToken) {
+      setSingleAddedToken("");
+      setSuccessMsg("");
+      setShowSavedSingleToken(false);
+    }
     setForm((prev) => ({ ...prev, [name]: value }));
   };
 
@@ -52,7 +65,6 @@ const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
     }
 
     try {
-      const token = generateToken();
       const res = await fetch(`${API_BASE_URL}/api/user/add-student`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -60,7 +72,7 @@ const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
           name: form.name.trim(),
           className: form.className.trim(),
           term: form.term || currentTerm,
-          token: token,
+          token: singleToken,
         }),
       });
       const result = await res.json();
@@ -71,8 +83,17 @@ const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
         return;
       }
 
+      if (result.user && onAdd) onAdd(result.user);
+      if (result.user?.token !== singleToken) {
+        setErrorMsg("Student was added, but the saved token did not match the generated token. Verify the student record before sharing a token.");
+        setLoading(false);
+        return;
+      }
+
       setSuccessMsg("Student added successfully!");
-      if (onAdd) onAdd(result.user);
+      setSingleAddedToken(result.user.token);
+      setSingleToken(generateToken(result.user.token));
+      setShowSavedSingleToken(false);
       setForm({ name: "", className: "", term: form.term });
 
       setTimeout(() => {
@@ -252,6 +273,7 @@ const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
                 setMode("single");
                 setErrorMsg("");
                 setSuccessMsg("");
+                setSingleAddedToken("");
                 setBulkStudents([]);
               }}
               className={`flex-1 py-2 md:py-3 px-3 md:px-4 rounded-lg font-semibold transition-all text-sm md:text-base ${
@@ -269,6 +291,9 @@ const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
                 setMode("bulk");
                 setErrorMsg("");
                 setSuccessMsg("");
+                setSingleAddedToken("");
+                setSingleToken(generateToken());
+                setShowSavedSingleToken(false);
                 setForm({ name: "", className: "", term: "first" });
               }}
               className={`flex-1 py-2 md:py-3 px-3 md:px-4 rounded-lg font-semibold transition-all text-sm md:text-base ${
@@ -293,7 +318,23 @@ const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
           {successMsg && (
             <div className="mb-4 text-green-700 bg-green-50 border border-green-200 rounded-lg p-3 md:p-4 flex items-start gap-2 md:gap-3 text-sm md:text-base">
               <Icon name="CheckCircle" size={18} className="flex-shrink-0 mt-0.5 md:w-5 md:h-5" />
-              <p>{successMsg}</p>
+              <div className="min-w-0">
+                <p>{successMsg}</p>
+                {singleAddedToken && (
+                  <div className="mt-1 flex items-center gap-2">
+                    <span>Saved token: <span className="font-mono font-semibold">{showSavedSingleToken ? singleAddedToken : "●●●●●●"}</span></span>
+                    <button
+                      type="button"
+                      onClick={() => setShowSavedSingleToken(previous => !previous)}
+                      className="text-green-700 hover:text-green-900"
+                      title={showSavedSingleToken ? "Hide saved token" : "Show saved token"}
+                      aria-label={showSavedSingleToken ? "Hide saved token" : "Show saved token"}
+                    >
+                      {showSavedSingleToken ? <FaEyeSlash size={14} /> : <FaEye size={14} />}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -345,10 +386,40 @@ const AddStudentsForm = ({ onAdd, onCancel, onRefresh }) => {
                 </div>
               </div>
 
+              <div className="bg-white rounded-lg p-2 md:p-3 border-2 border-primary/20">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <label htmlFor="single-student-token" className="block text-xs text-muted-foreground mb-1 font-semibold">
+                      {singleAddedToken ? "TOKEN FOR NEXT STUDENT" : "TOKEN"}
+                    </label>
+                    <input
+                      id="single-student-token"
+                      type={showSingleToken ? "text" : "password"}
+                      value={singleToken}
+                      readOnly
+                      className="w-full border border-primary/30 rounded px-2 md:px-3 py-1 md:py-2 text-xs md:text-sm bg-primary/5 focus:outline-none focus:ring-2 focus:ring-primary/50 font-mono font-bold text-primary"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSingleToken(previous => !previous)}
+                    className="text-primary hover:text-accent transition p-1 md:p-2 hover:bg-primary/10 rounded flex-shrink-0"
+                    title={showSingleToken ? "Hide token" : "Show token"}
+                    aria-label={showSingleToken ? "Hide token" : "Show token"}
+                  >
+                    {showSingleToken ? (
+                      <FaEyeSlash size={14} className="md:w-4 md:h-4" />
+                    ) : (
+                      <FaEye size={14} className="md:w-4 md:h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 md:p-4">
                 <p className="text-xs md:text-sm text-blue-700">
                   <Icon name="Info" size={14} className="inline mr-1 md:mr-2" />
-                  <strong>Auto-Generated Token:</strong> A unique 6-digit code will be automatically created for this student
+                  <strong>Generated Token:</strong> This exact code will be saved with the student. Use the eye button to reveal it.
                 </p>
               </div>
 

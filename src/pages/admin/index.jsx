@@ -7,6 +7,7 @@ import FormatorsList from "./components/formators";
 import NonAcademicStaffList from "./components/non-academic staffs";
 import VerifyResult from "./components/verify-result";
 import { useNavigate, useLocation } from "react-router-dom";
+import CURRENT_PLATFORM_VERSION, { fetchDeployedPlatformVersion } from "../../platformVersion";
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || "";
 
@@ -85,6 +86,9 @@ const AdminDashboard = () => {
   const [academicYearDraft, setAcademicYearDraft] = useState("");
   const [academicYearLoading, setAcademicYearLoading] = useState(true);
   const [academicYearSaving, setAcademicYearSaving] = useState(false);
+  const [platformVersion, setPlatformVersion] = useState(CURRENT_PLATFORM_VERSION);
+  const [platformVersionLoading, setPlatformVersionLoading] = useState(true);
+  const [platformVersionError, setPlatformVersionError] = useState("");
   const [editingStudentId, setEditingStudentId] = useState(null);
   const [editingStudentName, setEditingStudentName] = useState("");
   const [savingStudentId, setSavingStudentId] = useState(null);
@@ -116,6 +120,30 @@ const AdminDashboard = () => {
         if (active) setAcademicYearLoading(false);
       });
     return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadPlatformVersion = () => {
+      fetchDeployedPlatformVersion()
+        .then(version => {
+          if (!active) return;
+          setPlatformVersion(version);
+          setPlatformVersionError("");
+        })
+        .catch(error => {
+          if (active) setPlatformVersionError(error.message || 'Unable to load the platform version.');
+        })
+        .finally(() => {
+          if (active) setPlatformVersionLoading(false);
+        });
+    };
+    loadPlatformVersion();
+    const interval = window.setInterval(loadPlatformVersion, 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
   }, []);
 
   const saveCurrentAcademicYear = async () => {
@@ -454,6 +482,35 @@ const AdminDashboard = () => {
                 </Button>
               </div>
             </div>
+          </div>
+        </section>
+      )}
+
+      {!showSection && (
+        <section className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_12px_30px_rgba(15,23,42,0.06)] sm:p-6">
+            <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+              <div className="max-w-xl">
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-700">Platform settings</p>
+                <h2 className="mt-1 text-lg font-bold text-slate-900">Application version</h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  This version is generated automatically for each frontend deployment. Open pages check for a newer deployment and prompt users to refresh.
+                </p>
+                <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                  <span>Version on this page</span>
+                  <strong className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-bold text-slate-800">
+                    {CURRENT_PLATFORM_VERSION}
+                  </strong>
+                  <span>Latest deployed version</span>
+                  <strong className="rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1 font-bold text-indigo-800">
+                    {platformVersionLoading ? 'Loading…' : (platformVersion || 'Not set')}
+                  </strong>
+                </p>
+              </div>
+            </div>
+            {platformVersionError && (
+              <p className="mt-3 text-sm font-medium text-red-700" role="alert">{platformVersionError}</p>
+            )}
           </div>
         </section>
       )}

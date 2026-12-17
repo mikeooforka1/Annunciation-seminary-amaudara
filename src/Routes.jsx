@@ -3,6 +3,7 @@ import { BrowserRouter, Routes as RouterRoutes, Route, useLocation, useNavigate 
 import ScrollToTop from "components/ScrollToTop";
 import ErrorBoundary from "components/ErrorBoundary";
 import NetworkStatusBanner from "components/NetworkStatusBanner";
+import PlatformUpdateMonitor from "components/PlatformUpdateMonitor";
 import Spinner from "components/spinner";
 import Loader from "components/loader"; // <-- Import Loader
 import NotFound from "pages/NotFound";
@@ -77,6 +78,7 @@ const AppWrapper = ({ children }) => {
   return (
     <>
       <NetworkStatusBanner />
+      <PlatformUpdateMonitor />
       {children}
     </>
   );

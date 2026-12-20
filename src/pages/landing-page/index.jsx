@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import Image from '../../components/AppImage';
 import Icon from '../../components/AppIcon';
@@ -6,9 +6,33 @@ import Button from '../../components/ui/Button';
 import { MdMenu } from "react-icons/md"; // <-- Import the menu icon
 
 const VOCATION_REPORT_URL = "/assets/docs/vacation_report.png"; // Ensure this path is correct
+const CHRISTMAS_GREETING_KEY = 'asa-christmas-greeting-shown';
+const holidaySnowflakes = Array.from({ length: 42 }, (_, index) => ({
+  left: `${(index * 37) % 100}%`,
+  delay: `-${(index * 13) % 18000}ms`,
+  duration: `${8 + ((index * 7) % 10)}s`,
+  size: `${12 + ((index * 11) % 15)}px`,
+}));
 
 const LandingPage = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [showChristmasGreeting, setShowChristmasGreeting] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(CHRISTMAS_GREETING_KEY) !== 'shown';
+    } catch (error) {
+      console.warn('Unable to read the Christmas greeting display state.', error);
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    if (!showChristmasGreeting) return;
+    try {
+      window.sessionStorage.setItem(CHRISTMAS_GREETING_KEY, 'shown');
+    } catch (error) {
+      console.warn('Unable to save the Christmas greeting display state.', error);
+    }
+  }, [showChristmasGreeting]);
 
   const achievements = [
     {
@@ -104,6 +128,82 @@ const LandingPage = () => {
 
   return (
     <div className="min-h-screen bg-background">
+      {showChristmasGreeting && (
+        <>
+          <style>{`
+            @keyframes asa-christmas-snowfall {
+              0% { transform: translate3d(0, -8vh, 0) rotate(0deg); opacity: 0; }
+              12% { opacity: 0.9; }
+              100% { transform: translate3d(3vw, 108vh, 0) rotate(360deg); opacity: 0.25; }
+            }
+          `}</style>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 overflow-hidden"
+            style={{ zIndex: 9998 }}
+          >
+            {holidaySnowflakes.map((flake, index) => (
+              <span
+                key={index}
+                className="absolute top-0 select-none text-white drop-shadow"
+                style={{
+                  left: flake.left,
+                  fontSize: flake.size,
+                  animation: `asa-christmas-snowfall ${flake.duration} linear ${flake.delay} infinite`,
+                }}
+              >
+                ❄
+              </span>
+            ))}
+          </div>
+          <div
+            className="fixed inset-0 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+            style={{ zIndex: 9999 }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="christmas-greeting-title"
+          >
+            <div className="relative w-full max-w-md rounded-2xl border border-white/40 bg-white p-7 text-center shadow-2xl">
+              <button
+                type="button"
+                onClick={() => setShowChristmasGreeting(false)}
+                className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full text-2xl text-slate-600 hover:bg-slate-100"
+                aria-label="Close Christmas greeting"
+              >
+                &times;
+              </button>
+              <img
+                src="/assets/images/school_logo_christmas.png"
+                alt=""
+                className="mx-auto mb-4 h-20 w-20 rounded-full object-cover shadow-md"
+              />
+              <p className="text-sm font-bold uppercase tracking-[0.18em] text-red-700">
+                Annunciation Seminary Amaudara
+              </p>
+              <h2
+                id="christmas-greeting-title"
+                className="mt-2 text-3xl font-extrabold text-emerald-800"
+                style={{ color: '#166534' }}
+              >
+                Merry Christmas!
+              </h2>
+              <p className="mt-2 text-xl font-semibold text-slate-800" style={{ color: '#1e293b' }}>
+                And a Happy New Year
+              </p>
+              <p className="mt-4 text-base leading-relaxed text-slate-600" style={{ color: '#475569' }}>
+                May this festive season bring peace, joy, and renewed hope to you and your family. Warm wishes from our seminary community.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowChristmasGreeting(false)}
+                className="mt-6 rounded-xl bg-emerald-700 px-6 py-3 font-semibold text-white shadow-md transition hover:bg-emerald-800"
+              >
+                Continue to website
+              </button>
+            </div>
+          </div>
+        </>
+      )}
       {/* Navigation Header */}
       <header className="fixed top-0 left-0 right-0 bg-card/95 backdrop-blur-md border-b border-border z-50">
         <div className="container mx-auto px-4 lg:px-6">
@@ -112,14 +212,14 @@ const LandingPage = () => {
             <div className="flex items-center space-x-3">
               <div className="w-12 h-12 rounded-full overflow-hidden">
                 <Image 
-                  src="/assets/images/school_logo-1754996036714.jpg"
-                  alt="GOSHEN PRINATH ACADEMY Logo"
+                  src="/assets/images/school_logo_christmas.png"
+                  alt="ANNUNCIATION SEMINARY AMAUDARA Christmas Logo"
                   className="w-full h-full object-cover"
                 />
               </div>
               <div>
                 <h1 className="font-heading font-bold text-lg text-foreground">ANNUNCIATION SEMINARY AMAUDARA</h1>
-                <p className="font-caption text-xs text-muted-foreground">RENOVARE FACEM TERRA</p>
+                <p className="font-caption text-xs text-muted-foreground" style={{ color: '#ffffff' }}>RENOVARE FACEM TERRA</p>
               </div>
             </div>
 
@@ -213,7 +313,7 @@ const LandingPage = () => {
           className="absolute inset-0 bg-cover bg-center" 
           style={{ backgroundImage: `url('/assets/images/chapel-pic.WebP')` }}
         >
-          <div className="absolute inset-0 bg-black/30"></div>
+          <div className="absolute inset-0 bg-black/45"></div>
         </div>
         
         {/* Centered Content */}
@@ -221,18 +321,18 @@ const LandingPage = () => {
           <div className="flex flex-col items-center w-full">
             <div className="w-32 h-32 mx-auto mb-8 rounded-full overflow-hidden shadow-xl bg-white flex items-center justify-center">
               <Image 
-                src="/assets/images/school_logo-1754996036714.jpg"
-                alt="ANNUNCIATION SEMINARY AMAUDARA Logo"
+                src="/assets/images/school_logo_christmas.png"
+                alt="ANNUNCIATION SEMINARY AMAUDARA Christmas Logo"
                 className="w-full h-full object-cover"
               />
             </div>
-            <h1 className="text-3xl sm:text-4xl lg:text-6xl font-heading font-bold text-white mb-3 sm:mb-4 text-center leading-tight">
+            <h1 className="text-3xl sm:text-4xl lg:text-6xl font-heading font-bold text-white mb-3 sm:mb-4 text-center leading-tight" style={{ color: '#ffffff' }}>
               ANNUNCIATION SEMINARY AMAUDARA
             </h1>
-            <p className="text-lg sm:text-xl lg:text-2xl font-body text-primary-light mb-4 sm:mb-6 text-center">
+            <p className="text-lg sm:text-xl lg:text-2xl font-body font-semibold text-white drop-shadow-md mb-4 sm:mb-6 text-center" style={{ color: '#ffffff' }}>
               RENOVARE FACEM TERRA
             </p>
-            <p className="text-base sm:text-lg text-white/90 max-w-md sm:max-w-2xl mx-auto mb-6 sm:mb-8 text-center">
+            <p className="text-base sm:text-lg text-white/90 max-w-md sm:max-w-2xl mx-auto mb-6 sm:mb-8 text-center" style={{ color: 'rgba(255, 255, 255, 0.95)' }}>
               Empowering students with excellence in education, fostering critical thinking, and building character for a successful future in an ever-evolving world.
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center w-full">
@@ -249,16 +349,16 @@ const LandingPage = () => {
             {/* Quick Stats */}
             <div className="flex flex-wrap gap-6 justify-center mt-8 sm:mt-12 w-full">
               <div className="text-center flex-1 min-w-[90px]">
-                <p className="text-xl sm:text-2xl font-heading font-bold text-primary">500+</p>
-                <p className="text-xs sm:text-sm font-body text-white/80">Students</p>
+                <p className="text-xl sm:text-2xl font-heading font-bold text-white drop-shadow-md" style={{ color: '#ffffff' }}>500+</p>
+                <p className="text-xs sm:text-sm font-body text-white/95 drop-shadow-sm" style={{ color: '#ffffff' }}>Students</p>
               </div>
               <div className="text-center flex-1 min-w-[90px]">
-                <p className="text-xl sm:text-2xl font-heading font-bold text-primary">50+</p>
-                <p className="text-xs sm:text-sm font-body text-white/80">Teachers</p>
+                <p className="text-xl sm:text-2xl font-heading font-bold text-white drop-shadow-md" style={{ color: '#ffffff' }}>50+</p>
+                <p className="text-xs sm:text-sm font-body text-white/95 drop-shadow-sm" style={{ color: '#ffffff' }}>Teachers</p>
               </div>
               <div className="text-center flex-1 min-w-[90px]">
-                <p className="text-xl sm:text-2xl font-heading font-bold text-primary">95%</p>
-                <p className="text-xs sm:text-sm font-body text-white/80">Success Rate</p>
+                <p className="text-xl sm:text-2xl font-heading font-bold text-white drop-shadow-md" style={{ color: '#ffffff' }}>95%</p>
+                <p className="text-xs sm:text-sm font-body text-white/95 drop-shadow-sm" style={{ color: '#ffffff' }}>Success Rate</p>
               </div>
             </div>
           </div>

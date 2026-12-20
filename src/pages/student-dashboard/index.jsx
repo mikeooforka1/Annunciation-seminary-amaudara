@@ -168,7 +168,7 @@ const StudentDashboard = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Happy New Year Modal */}
+      {/* Vacation report and Christmas greeting */}
       {showXmasModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
           <div className="bg-white rounded-xl shadow-lg max-w-md w-full p-6 text-center relative">
@@ -182,12 +182,12 @@ const StudentDashboard = () => {
             >
               &times;
             </button>
-            <h2 className="text-2xl font-bold text-blue-700 mb-2">Download your vacation report🧾</h2>
+            <h2 className="text-2xl font-bold text-blue-700 mb-2">Merry Christmas &amp; Happy New Year! 🎄</h2>
             <p className="mb-3 text-base font-semibold text-gray-700">
-              We hope you had a wonderful holiday season! As we step into the academic session, we encourage you to review your vacation report to reflect on your achievements and set new goals for the upcoming term.
+              Wishing you and your family a joyful Christmas and a peaceful, successful New Year. May the season bring hope, happiness, and many blessings.
             </p>
             <p className="mb-4 text-sm text-gray-600">
-              <span className="font-bold text-primary">Welcome back!</span> We look forward to another year of excellence, growth, and achievement together.
+              <span className="font-bold text-primary">Download your vacation report 🧾</span> and take a moment to reflect on your achievements and goals for the coming year.
             </p>
             <a
               href={VOCATION_REPORT_URL}

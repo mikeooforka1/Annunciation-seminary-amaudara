@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import RoleBasedHeader from '../../components/ui/RoleBasedHeader';
 import ContextualBreadcrumbs from '../../components/ui/ContextualBreadcrumbs';
 // import GradeTrendChart from './components/GradeTrendChart'; // REMOVED
@@ -8,6 +8,13 @@ import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
 import html2canvas from 'html2canvas';
 
+const RESULT_REPORT_BASE_WIDTH = 680;
+const MIN_RESULT_ZOOM = 0.3;
+const MAX_RESULT_ZOOM = 6;
+
+const getFitResultZoom = viewportWidth =>
+  Math.max(MIN_RESULT_ZOOM, Math.min(1, (viewportWidth - 32) / RESULT_REPORT_BASE_WIDTH));
+
 const getCumulativePromotionStatus = overallScore => {
   if (overallScore === '' || overallScore === null || overallScore === undefined) return null;
   const overall = Number(overallScore);
@@ -16,6 +23,11 @@ const getCumulativePromotionStatus = overallScore => {
 };
 
 const ResultsAnalyticsPortal = () => {
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const [resultZoom, setResultZoom] = useState(() => getFitResultZoom(window.innerWidth));
+  const resultPinchStart = useRef(null);
+  const isMobileViewport = viewportWidth < 768;
+  const fitResultZoom = getFitResultZoom(viewportWidth);
   const [userRole] = useState('student');
   const [selectedExam, setSelectedExam] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -47,6 +59,42 @@ const ResultsAnalyticsPortal = () => {
   });
   const [isLoadingCumulative, setIsLoadingCumulative] = useState(false);
   const [cumulativeError, setCumulativeError] = useState('');
+
+  useEffect(() => {
+    const handleResize = () => {
+      setViewportWidth(window.innerWidth);
+      setResultZoom(getFitResultZoom(window.innerWidth));
+      resultPinchStart.current = null;
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const handleResultTouchStart = event => {
+    if (event.touches.length < 2) return;
+    const first = event.touches[0];
+    const second = event.touches[1];
+    const distance = Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY);
+    if (distance > 0) resultPinchStart.current = { distance, zoom: resultZoom };
+  };
+
+  const handleResultTouchMove = event => {
+    const start = resultPinchStart.current;
+    if (!start || event.touches.length < 2) return;
+    const first = event.touches[0];
+    const second = event.touches[1];
+    const distance = Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY);
+    if (!distance) return;
+    setResultZoom(Math.max(MIN_RESULT_ZOOM, Math.min(MAX_RESULT_ZOOM, start.zoom * distance / start.distance)));
+  };
+
+  const handleResultTouchEnd = event => {
+    if (event.touches.length < 2) resultPinchStart.current = null;
+  };
+
+  const handleResultTouchCancel = () => {
+    resultPinchStart.current = null;
+  };
 
   useEffect(() => {
     const storedData = localStorage.getItem('studentData');
@@ -418,12 +466,19 @@ const ResultsAnalyticsPortal = () => {
     });
 
     // Use html2canvas to capture the section as an image
-    const canvas = await html2canvas(printSection, {
-      backgroundColor: '#fff',
-      scale: 2,
-      useCORS: true,
-      logging: false,
-    });
+    const originalZoom = printSection.style.zoom;
+    printSection.style.zoom = '1';
+    let canvas;
+    try {
+      canvas = await html2canvas(printSection, {
+        backgroundColor: '#fff',
+        scale: 2,
+        useCORS: true,
+        logging: false,
+      });
+    } finally {
+      printSection.style.zoom = originalZoom;
+    }
 
     // Create a PNG download
     const link = document.createElement('a');
@@ -623,6 +678,52 @@ const [showMobilePrintWarning, setShowMobilePrintWarning] = useState(false);
               </Button>
             </div>
           </div>
+          {isMobileViewport && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+              <span className="min-w-0 text-xs text-slate-600">Pinch to zoom · swipe to view details</span>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="Zoom out"
+                  onClick={() => setResultZoom(value => Math.max(MIN_RESULT_ZOOM, value - 0.2))}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-lg font-bold text-emerald-800"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  aria-label="Fit result to screen"
+                  onClick={() => setResultZoom(fitResultZoom)}
+                  className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800"
+                >
+                  {Math.round(resultZoom * 100)}% · Fit
+                </button>
+                <button
+                  type="button"
+                  aria-label="Zoom in"
+                  onClick={() => setResultZoom(value => Math.min(MAX_RESULT_ZOOM, value + 0.2))}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-lg font-bold text-emerald-800"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          )}
+          <div
+            className="result-report-viewport"
+            style={{
+              width: '100%',
+              overflowX: isMobileViewport ? 'auto' : 'visible',
+              display: isMobileViewport ? 'flex' : 'block',
+              justifyContent: resultZoom <= fitResultZoom ? 'center' : 'flex-start',
+              WebkitOverflowScrolling: 'touch',
+              touchAction: isMobileViewport ? 'pan-x pan-y' : undefined,
+            }}
+            onTouchStartCapture={handleResultTouchStart}
+            onTouchMoveCapture={handleResultTouchMove}
+            onTouchEndCapture={handleResultTouchEnd}
+            onTouchCancelCapture={handleResultTouchCancel}
+          >
           {/* PRINTABLE AREA */}
           <div
             id="result-print-section"
@@ -637,7 +738,10 @@ const [showMobilePrintWarning, setShowMobilePrintWarning] = useState(false);
               backgroundSize: '60%',
               opacity: 1,
               minHeight: '100vh',
-              maxWidth: '1100px', // <-- Increased from 900px to 1100px
+              width: isMobileViewport ? `${RESULT_REPORT_BASE_WIDTH}px` : '100%',
+              maxWidth: isMobileViewport ? 'none' : '1100px',
+              zoom: isMobileViewport ? resultZoom : 1,
+              flex: isMobileViewport ? '0 0 auto' : undefined,
               margin: '0 auto',
             }}
           >
@@ -881,6 +985,7 @@ const [showMobilePrintWarning, setShowMobilePrintWarning] = useState(false);
             </div>
           </div>
           {/* END PRINTABLE AREA */}
+          </div>
 
           {/* The rest of your page (charts, recommendations, etc.) */}
           {/* REMOVED: Grade Trend Chart and Study Recommendations card */}

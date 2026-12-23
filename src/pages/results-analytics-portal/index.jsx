@@ -782,7 +782,7 @@ const [showMobilePrintWarning, setShowMobilePrintWarning] = useState(false);
                   Isiala Ngwa South, Owerrinta Abia State
                 </div>
                 <div className="text-sm text-gray-600 mb-1 text-center">
-                  Website: <a href="https://annunciationseminaryamaudara.online" className="text-blue-600 underline">www.annunciationseminaryamaudara.online</a> &nbsp;|&nbsp;
+                  Website: <a href="https://annunciationseminaryamaudara.com" className="text-blue-600 underline">www.annunciationseminaryamaudara.com</a> &nbsp;|&nbsp;
                   Email: <a href="mailto:annunciationseminaryamaudara84@gmail.com" className="text-blue-600 underline">annunciationseminaryamaudara84@gmail.com</a>
                 </div>
               </div>
